@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: "jdbc:h2:mem:contactdb;DB_CLOSE_DELAY=-1"
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  jackson:
+    default-property-inclusion: non_null
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173
+  jwt:
+    secret: "test-only-jwt-secret-key-at-least-32-bytes"
+    expiration-minutes: 60
