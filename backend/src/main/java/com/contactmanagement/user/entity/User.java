@@ -7,9 +7,13 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 @Entity
-@Table(name = "app_users")
+@Table(
+        name = "app_users",
+        uniqueConstraints = @UniqueConstraint(name = "uk_app_users_email", columnNames = "email")
+)
 public class User extends AuditableEntity {
 
     @Id
@@ -22,7 +26,7 @@ public class User extends AuditableEntity {
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, length = 255)
     private String email;
 
     @Column(name = "password_hash", nullable = false, length = 100)

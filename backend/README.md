@@ -15,7 +15,7 @@ Set these environment variables before running the app:
 | `DB_USERNAME` | `sa` |
 | `DB_PASSWORD` | empty |
 | `JPA_DDL_AUTO` | `update` |
-| `JWT_SECRET` | local development value; use at least 32 characters |
+| `JWT_SECRET` | required; use at least 32 characters |
 | `JWT_EXPIRATION_MINUTES` | `60` |
 
 Create the `contact_management` database in SQL Server first, or override `DB_URL` to point at an existing database. Hibernate creates or updates the tables based on `JPA_DDL_AUTO`.

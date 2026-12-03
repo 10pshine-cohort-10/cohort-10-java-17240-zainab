@@ -1,0 +1,112 @@
+package com.contactmanagement.user.service;
+
+import com.contactmanagement.common.exception.DuplicateResourceException;
+import com.contactmanagement.user.entity.User;
+import com.contactmanagement.user.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.sql.SQLException;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+
+    private static final String EMAIL = "jane@example.com";
+    private static final String PASSWORD = "password123";
+    private static final String ENCODED_PASSWORD = "encoded-password";
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    @InjectMocks
+    private UserService userService;
+
+    @Test
+    void sequentialDuplicateUsesSameMessage() {
+        when(userRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
+
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
+                .isInstanceOf(DuplicateResourceException.class)
+                .hasMessage("Email is already registered");
+
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void sqlServerEmailUniqueViolationBecomesDuplicateResource() {
+        SQLException cause = new SQLException(
+                "Violation of UNIQUE KEY constraint 'uk_app_users_email'. "
+                        + "Cannot insert duplicate key in object 'dbo.app_users'.",
+                "23000",
+                2627
+        );
+        stubSaveFailure(cause);
+
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
+                .isInstanceOf(DuplicateResourceException.class)
+                .hasMessage("Email is already registered");
+    }
+
+    @Test
+    void h2EmailUniqueViolationBecomesDuplicateResource() {
+        SQLException cause = new SQLException(
+                "Unique index or primary key violation: "
+                        + "\"UK_APP_USERS_EMAIL_INDEX_1 ON PUBLIC.APP_USERS(EMAIL)\"",
+                "23505",
+                23505
+        );
+        stubSaveFailure(cause);
+
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
+                .isInstanceOf(DuplicateResourceException.class)
+                .hasMessage("Email is already registered");
+    }
+
+    @Test
+    void uniqueViolationOnAnotherColumnIsRethrown() {
+        DataIntegrityViolationException exception = stubSaveFailure(new SQLException(
+                "Violation of UNIQUE KEY constraint 'uk_app_users_username'.",
+                "23000",
+                2627
+        ));
+
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
+                .isSameAs(exception);
+    }
+
+    @Test
+    void nonUniqueConstraintFailureIsRethrown() {
+        DataIntegrityViolationException exception = stubSaveFailure(new SQLException(
+                "Cannot insert the value NULL into column 'email', table 'app_users'.",
+                "23000",
+                515
+        ));
+
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
+                .isSameAs(exception);
+    }
+
+    private DataIntegrityViolationException stubSaveFailure(SQLException cause) {
+        when(userRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+
+        DataIntegrityViolationException exception =
+                new DataIntegrityViolationException("could not execute statement", cause);
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(exception);
+        return exception;
+    }
+}

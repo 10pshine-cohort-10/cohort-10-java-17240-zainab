@@ -1,8 +1,8 @@
 package com.contactmanagement.auth;
 
+import com.contactmanagement.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.contactmanagement.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +11,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+
+import java.nio.charset.StandardCharsets;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -55,7 +57,40 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson("jane@example.com", "password456")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.success").value(false));
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Email is already registered"));
+    }
+
+    @Test
+    void signupAcceptsPasswordAt72Utf8Bytes() throws Exception {
+        String password = "\u00e9".repeat(36);
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", password).getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void signupRejectsPasswordOver72Utf8Bytes() throws Exception {
+        String password = "\u00e9".repeat(37);
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", password).getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.password").value("Password must be at most 72 UTF-8 bytes"));
+    }
+
+    @Test
+    void loginRejectsPasswordOver72Utf8Bytes() throws Exception {
+        String password = "\u00e9".repeat(37);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", password).getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.password").value("Password must be at most 72 UTF-8 bytes"));
     }
 
     @Test
@@ -95,6 +130,16 @@ class AuthControllerTest {
 
         mockMvc.perform(get("/api/users/me")
                         .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email").value("jane@example.com"));
+    }
+
+    @Test
+    void protectedEndpointAcceptsLowercaseBearerScheme() throws Exception {
+        String token = signup("jane@example.com", "password123");
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", "bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value("jane@example.com"));
     }
