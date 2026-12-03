@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: contact-management
+  datasource:
+    url: "${DB_URL:jdbc:sqlserver://localhost:1433;databaseName=contact_management;encrypt=true;trustServerCertificate=true}"
+    username: "${DB_USERNAME:sa}"
+    password: "${DB_PASSWORD:}"
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: 8080
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173,http://localhost:3000
+  jwt:
+    secret: "${JWT_SECRET}"
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
