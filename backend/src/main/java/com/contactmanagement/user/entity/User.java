@@ -8,6 +8,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(
@@ -20,12 +22,15 @@ public class User extends AuditableEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JdbcTypeCode(SqlTypes.NVARCHAR)
     @Column(name = "first_name", nullable = false, length = 100)
     private String firstName;
 
+    @JdbcTypeCode(SqlTypes.NVARCHAR)
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
+    @JdbcTypeCode(SqlTypes.NVARCHAR)
     @Column(nullable = false, length = 255)
     private String email;
 

@@ -118,6 +118,20 @@ class AuthControllerTest {
     }
 
     @Test
+    void loginRejectsEmailOver255Characters() throws Exception {
+        String email = "a".repeat(64) + "@"
+                + "b".repeat(63) + "."
+                + "c".repeat(63) + "."
+                + "d".repeat(63);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(email, "password123")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.email").value("Email is too long"));
+    }
+
+    @Test
     void protectedEndpointRequiresToken() throws Exception {
         mockMvc.perform(get("/api/users/me"))
                 .andExpect(status().isUnauthorized())

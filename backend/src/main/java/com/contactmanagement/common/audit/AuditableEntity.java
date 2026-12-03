@@ -3,6 +3,8 @@ package com.contactmanagement.common.audit;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedBy;
@@ -24,10 +26,12 @@ public abstract class AuditableEntity {
     private Instant updatedAt;
 
     @CreatedBy
+    @JdbcTypeCode(SqlTypes.NVARCHAR)
     @Column(name = "created_by", nullable = false, updatable = false)
     private String createdBy;
 
     @LastModifiedBy
+    @JdbcTypeCode(SqlTypes.NVARCHAR)
     @Column(name = "updated_by", nullable = false)
     private String updatedBy;
 
