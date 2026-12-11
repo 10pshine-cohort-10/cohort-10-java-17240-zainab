@@ -119,6 +119,21 @@ class AuthControllerTest {
     }
 
     @Test
+    void signupRejectsEmailOver255CharactersAfterLowercasing() throws Exception {
+        String email = "\u0130".repeat(30) + "a".repeat(4) + "@"
+                + "b".repeat(63) + "."
+                + "c".repeat(63) + "."
+                + "d".repeat(63) + "."
+                + "e".repeat(28);
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson(email, "password123").getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.email").value("Email is too long"));
+    }
+
+    @Test
     void loginRejectsEmailOver255Characters() throws Exception {
         String email = "a".repeat(64) + "@"
                 + "b".repeat(63) + "."

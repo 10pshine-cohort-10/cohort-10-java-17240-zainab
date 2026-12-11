@@ -25,8 +25,8 @@ Run these commands from this `backend/` directory:
 .\gradlew.bat test
 
 # macOS/Linux
-./gradlew bootRun
-./gradlew test
+sh ./gradlew bootRun
+sh ./gradlew test
 ```
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.

@@ -6,6 +6,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.util.Locale;
+
 public record SignupRequest(
         @NotBlank(message = "First name is required")
         @Size(max = 100, message = "First name is too long")
@@ -25,4 +27,8 @@ public record SignupRequest(
         @MaxUtf8Bytes(value = 72, message = "Password must be at most 72 UTF-8 bytes")
         String password
 ) {
+
+    public SignupRequest {
+        email = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    }
 }
