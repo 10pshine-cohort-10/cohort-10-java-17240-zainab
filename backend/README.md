@@ -1,6 +1,3 @@
-# cohort-10-java-17240-zainab
-Cohort 10 — JAVA Fullstack (JAVA+ReactJS) assignment for zainab mughal
-
 ## Backend
 
 Spring Boot API on Java 17. It runs on `http://localhost:8080` and connects to SQL Server. Tests use an in-memory H2 database, so they do not need a running SQL Server.
