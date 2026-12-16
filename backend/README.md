@@ -14,6 +14,7 @@ Set these environment variables before running the app:
 | `JPA_DDL_AUTO` | `update` |
 | `JWT_SECRET` | required; use at least 32 characters |
 | `JWT_EXPIRATION_MINUTES` | `60` |
+| `APP_LOG_LEVEL` | `INFO` |
 
 Create the `contact_management` database in SQL Server first, or override `DB_URL` to point at an existing database. Hibernate creates or updates the tables based on `JPA_DDL_AUTO`.
 
@@ -30,4 +31,13 @@ sh ./gradlew test
 ```
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+
+Signup accepts either an `email` or a `phone` value, but not both. Login accepts either one in the `identifier` field:
+
+```json
+{
+  "identifier": "jane@example.com",
+  "password": "password123"
+}
+```
 

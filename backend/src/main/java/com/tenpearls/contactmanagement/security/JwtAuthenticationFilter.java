@@ -69,7 +69,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             writeServerError(response);
             return;
         } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ex) {
-            // Invalid token: continue without authentication.
+            log.debug("Rejected JWT authentication");
         }
 
         filterChain.doFilter(request, response);
