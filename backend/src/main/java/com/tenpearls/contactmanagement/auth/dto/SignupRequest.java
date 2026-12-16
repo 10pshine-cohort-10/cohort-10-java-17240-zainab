@@ -22,7 +22,7 @@ public record SignupRequest(
         @Size(max = 255, message = "Email is too long")
         String email,
 
-        @Pattern(regexp = "^\\+?[0-9]{7,15}$", message = "Enter a valid phone number")
+        @Pattern(regexp = LoginIdentifiers.PHONE_PATTERN, message = "Enter a valid phone number")
         String phone,
 
         @NotBlank(message = "Password is required")

@@ -155,7 +155,16 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginJson("not-an-email-or-phone", "password123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.identifier").value("Enter a valid email or phone number"));
+                .andExpect(jsonPath("$.data.phoneIdentifier").value("Enter a valid email or phone number"));
+    }
+
+    @Test
+    void loginRejectsInvalidEmail() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example..com", "password123")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.emailIdentifier").value("Enter a valid email or phone number"));
     }
 
     @Test
@@ -191,6 +200,28 @@ class AuthControllerTest {
                         .content(loginJson("JANE@EXAMPLE.COM", "password123")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.user.email").value("jane@example.com"));
+    }
+
+    @Test
+    void loginAcceptsLegacyEmailField() throws Exception {
+        signup("jane@example.com", null, "password123");
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJsonWithField("email", "jane@example.com", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
+    }
+
+    @Test
+    void loginAcceptsLegacyPhoneField() throws Exception {
+        signup(null, "+15551234567", "password123");
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJsonWithField("phone", "+15551234567", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
     }
 
     @Test
@@ -288,8 +319,12 @@ class AuthControllerTest {
     }
 
     private String loginJson(String identifier, String password) throws JsonProcessingException {
+        return loginJsonWithField("identifier", identifier, password);
+    }
+
+    private String loginJsonWithField(String field, String value, String password) throws JsonProcessingException {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("identifier", identifier);
+        body.put(field, value);
         body.put("password", password);
         return objectMapper.writeValueAsString(body);
     }
