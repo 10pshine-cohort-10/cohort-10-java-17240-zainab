@@ -149,7 +149,7 @@ class ContactServiceTest {
         User owner = owner();
         Contact contact = contactWithDetails("Jane", "Doe");
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.of(contact));
         when(contactRepository.saveAndFlush(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -179,7 +179,7 @@ class ContactServiceTest {
         User owner = owner();
         Contact contact = contactWithDetails("Jane", "Doe");
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.of(contact));
         when(contactRepository.saveAndFlush(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -200,7 +200,7 @@ class ContactServiceTest {
     void updateRejectsContactOwnedByAnotherUser() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> contactService.update(
@@ -221,7 +221,7 @@ class ContactServiceTest {
         User owner = owner();
         Contact contact = contactWithDetails("Jane", "Doe");
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.of(contact));
 
         contactService.delete(LOGIN, CONTACT_ID);
@@ -233,7 +233,7 @@ class ContactServiceTest {
     void deleteRejectsContactOwnedByAnotherUser() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> contactService.delete(LOGIN, CONTACT_ID))
@@ -315,6 +315,25 @@ class ContactServiceTest {
                 eq("A\\_B\\%C\\\\D"),
                 eq("A\\_B"),
                 eq("C\\%D"),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    void listEscapesSqlServerBracketPatternsInFilters() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.searchByOwner(
+                eq(OWNER_ID), any(String.class), any(String.class), any(String.class), any(Pageable.class)))
+                .thenReturn(Page.<Contact>empty());
+
+        contactService.list(LOGIN, 0, 20, "A[BC]D", "A[BC]D", "A[BC]D", "lastName", "asc");
+
+        verify(contactRepository).searchByOwner(
+                eq(OWNER_ID),
+                eq("A\\[BC]D"),
+                eq("A\\[BC]D"),
+                eq("A\\[BC]D"),
                 any(Pageable.class)
         );
     }

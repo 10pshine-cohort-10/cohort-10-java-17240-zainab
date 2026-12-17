@@ -104,7 +104,7 @@ public class ContactService {
     @Transactional
     public ContactResponse update(String loginIdentifier, Long contactId, ContactRequest request) {
         User owner = userService.getByLoginIdentifier(loginIdentifier);
-        Contact contact = findOwnedContact(contactId, owner.getId());
+        Contact contact = findOwnedContactForUpdate(contactId, owner.getId());
 
         contact.updateDetails(request.firstName(), request.lastName(), request.title());
         contact.clearEmails();
@@ -121,7 +121,7 @@ public class ContactService {
     @Transactional
     public void delete(String loginIdentifier, Long contactId) {
         User owner = userService.getByLoginIdentifier(loginIdentifier);
-        Contact contact = findOwnedContact(contactId, owner.getId());
+        Contact contact = findOwnedContactForUpdate(contactId, owner.getId());
 
         contactRepository.delete(contact);
         log.info("Deleted contact {} for user {}", contactId, owner.getId());
@@ -129,6 +129,11 @@ public class ContactService {
 
     private Contact findOwnedContact(Long contactId, Long ownerId) {
         return contactRepository.findByIdAndOwnerId(contactId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Contact not found"));
+    }
+
+    private Contact findOwnedContactForUpdate(Long contactId, Long ownerId) {
+        return contactRepository.findByIdAndOwnerIdForUpdate(contactId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Contact not found"));
     }
 
@@ -210,6 +215,7 @@ public class ContactService {
         return value
                 .replace("\\", "\\\\")
                 .replace("%", "\\%")
-                .replace("_", "\\_");
+                .replace("_", "\\_")
+                .replace("[", "\\[");
     }
 }

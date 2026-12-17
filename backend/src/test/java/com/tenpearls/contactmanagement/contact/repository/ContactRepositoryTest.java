@@ -67,6 +67,20 @@ class ContactRepositoryTest {
     }
 
     @Test
+    void findsContactByOwnerWithPessimisticLock() {
+        User owner = saveUser("owner@example.com");
+        User other = saveUser("other@example.com");
+        Contact contact = saveContact(owner, "Jane", "Doe");
+
+        Optional<Contact> found =
+                contactRepository.findByIdAndOwnerIdForUpdate(contact.getId(), owner.getId());
+
+        assertThat(found).isPresent();
+        assertThat(contactRepository.findByIdAndOwnerIdForUpdate(contact.getId(), other.getId()))
+                .isEmpty();
+    }
+
+    @Test
     void searchMatchesFirstNameOrLastNameCaseInsensitively() {
         User owner = saveUser("owner@example.com");
         saveContact(owner, "Alice", "Smith");
@@ -158,6 +172,26 @@ class ContactRepositoryTest {
         assertThat(percent.getContent())
                 .extracting(Contact::getFirstName)
                 .containsExactly("A%B");
+    }
+
+    @Test
+    void treatsEscapedBracketsAsLiteralCharacters() {
+        User owner = saveUser("owner@example.com");
+        saveContact(owner, "A[BC]D", "Tester");
+        saveContact(owner, "ABD", "Tester");
+        saveContact(owner, "ACD", "Tester");
+
+        Page<Contact> result = contactRepository.searchByOwner(
+                owner.getId(),
+                "A\\[BC]D",
+                null,
+                null,
+                PageRequest.of(0, 10, Sort.by("firstName"))
+        );
+
+        assertThat(result.getContent())
+                .extracting(Contact::getFirstName)
+                .containsExactly("A[BC]D");
     }
 
     @Test

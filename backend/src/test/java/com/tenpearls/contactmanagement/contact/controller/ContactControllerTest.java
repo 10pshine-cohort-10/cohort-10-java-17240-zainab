@@ -227,6 +227,21 @@ class ContactControllerTest {
     }
 
     @Test
+    void listTreatsBracketedNameFiltersAsLiteral() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        createContact(token, "A[BC]D", "Tester", null);
+        createContact(token, "ABD", "Tester", null);
+        createContact(token, "ACD", "Tester", null);
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("search", "A[BC]D"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].firstName").value("A[BC]D"));
+    }
+
+    @Test
     void getContactReturnsFullProfile() throws Exception {
         String token = signupAndGetToken("jane@example.com");
         Long contactId = createContactWithDetails(token);
