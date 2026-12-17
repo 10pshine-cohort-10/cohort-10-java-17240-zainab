@@ -41,3 +41,7 @@ Signup accepts either an `email` or a `phone` value, but not both. Login accepts
 }
 ```
 
+For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
+
+**Rollback note:** the backend stores phone-only accounts in the existing `app_users.email` column and derives email/phone at runtime. Rolling back to the older email-only backend after phone accounts exist will block phone-only users from logging in once their tokens expire. Keep a phone-capable backend version available for rollback after phone enrollment starts.
+
