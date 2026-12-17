@@ -78,6 +78,13 @@ public class Contact extends AuditableEntity {
         this.title = title;
     }
 
+    /**
+     * Marks the contact as modified so the parent row is updated when only child collections change.
+     */
+    public void markModified() {
+        touch();
+    }
+
     public void clearEmails() {
         emails.clear();
     }

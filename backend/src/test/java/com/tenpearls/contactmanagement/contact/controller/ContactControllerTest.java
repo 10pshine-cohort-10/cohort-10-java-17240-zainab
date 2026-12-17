@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -204,6 +205,28 @@ class ContactControllerTest {
     }
 
     @Test
+    void listTreatsNameFilterWildcardsAsLiteral() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        createContact(token, "A_B", "Tester", null);
+        createContact(token, "AxB", "Tester", null);
+        createContact(token, "A%B", "Tester", null);
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("search", "A_B"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].firstName").value("A_B"));
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("firstName", "A%B"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].firstName").value("A%B"));
+    }
+
+    @Test
     void getContactReturnsFullProfile() throws Exception {
         String token = signupAndGetToken("jane@example.com");
         Long contactId = createContactWithDetails(token);
@@ -245,6 +268,50 @@ class ContactControllerTest {
                 .andExpect(jsonPath("$.data.phones.length()").value(1))
                 .andExpect(jsonPath("$.data.phones[0].label").value("home"))
                 .andExpect(jsonPath("$.data.phones[0].phone").value("+15557654321"));
+    }
+
+    @Test
+    void updateContactAdvancesUpdatedAtWhenOnlyChildrenChange() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        MvcResult created = mockMvc.perform(post("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contactJson(
+                                "Jane",
+                                "Doe",
+                                "Engineering Manager",
+                                List.of(email("work", "jane.doe@example.com")),
+                                List.of(phone("mobile", "+1 (555) 123-4567"))
+                        )))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        JsonNode createdData = objectMapper.readTree(
+                created.getResponse().getContentAsString(StandardCharsets.UTF_8)
+        ).path("data");
+        Long contactId = createdData.path("id").asLong();
+        String createdAt = createdData.path("updatedAt").asText();
+
+        Thread.sleep(20);
+
+        MvcResult updated = mockMvc.perform(put("/api/contacts/{id}", contactId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contactJson(
+                                "Jane",
+                                "Doe",
+                                "Engineering Manager",
+                                List.of(email("personal", "jane.personal@example.com")),
+                                List.of(phone("mobile", "+1 (555) 123-4567"))
+                        )))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode updatedData = objectMapper.readTree(
+                updated.getResponse().getContentAsString(StandardCharsets.UTF_8)
+        ).path("data");
+
+        assertThat(updatedData.path("updatedAt").asText()).isNotEqualTo(createdAt);
     }
 
     @Test
@@ -298,6 +365,51 @@ class ContactControllerTest {
     }
 
     @Test
+    void listRejectsNonNumericPaginationValues() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("page", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'page'"));
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("size", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'size'"));
+    }
+
+    @Test
+    void contactIdMustBeNumeric() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+
+        mockMvc.perform(get("/api/contacts/abc")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'id'"));
+
+        mockMvc.perform(put("/api/contacts/abc")
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contactJson(
+                                "Jane",
+                                "Doe",
+                                null,
+                                List.of(),
+                                List.of()
+                        )))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'id'"));
+
+        mockMvc.perform(delete("/api/contacts/abc")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'id'"));
+    }
+
+    @Test
     void listRejectsInvalidSortField() throws Exception {
         String token = signupAndGetToken("jane@example.com");
 
@@ -328,6 +440,18 @@ class ContactControllerTest {
                         .param("size", "101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Page size must be between 1 and 100"));
+    }
+
+    @Test
+    void listRejectsPageOffsetAboveJpaLimit() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+
+        mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .param("page", "21474837")
+                        .param("size", "100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Page offset must not exceed 2147483647"));
     }
 
     @Test

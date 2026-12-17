@@ -131,6 +131,36 @@ class ContactRepositoryTest {
     }
 
     @Test
+    void treatsEscapedLikeWildcardsAsLiteralCharacters() {
+        User owner = saveUser("owner@example.com");
+        saveContact(owner, "A_B", "Tester");
+        saveContact(owner, "AxB", "Tester");
+        saveContact(owner, "A%B", "Tester");
+
+        Page<Contact> underscore = contactRepository.searchByOwner(
+                owner.getId(),
+                "A\\_B",
+                null,
+                null,
+                PageRequest.of(0, 10, Sort.by("firstName"))
+        );
+        Page<Contact> percent = contactRepository.searchByOwner(
+                owner.getId(),
+                "A\\%B",
+                null,
+                null,
+                PageRequest.of(0, 10, Sort.by("firstName"))
+        );
+
+        assertThat(underscore.getContent())
+                .extracting(Contact::getFirstName)
+                .containsExactly("A_B");
+        assertThat(percent.getContent())
+                .extracting(Contact::getFirstName)
+                .containsExactly("A%B");
+    }
+
+    @Test
     void paginatesAndSortsContacts() {
         User owner = saveUser("owner@example.com");
         saveContact(owner, "Carol", "Smith");

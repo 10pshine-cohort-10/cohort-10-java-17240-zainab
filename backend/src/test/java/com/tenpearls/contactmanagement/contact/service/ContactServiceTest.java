@@ -175,6 +175,28 @@ class ContactServiceTest {
     }
 
     @Test
+    void updateMarksContactModifiedWhenOnlyChildrenChange() {
+        User owner = owner();
+        Contact contact = contactWithDetails("Jane", "Doe");
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+                .thenReturn(Optional.of(contact));
+        when(contactRepository.saveAndFlush(any(Contact.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        assertThat(contact.getUpdatedAt()).isNull();
+
+        contactService.update(
+                LOGIN,
+                CONTACT_ID,
+                request("Jane", "Doe", "Title",
+                        "personal", "new@example.com",
+                        "mobile", "+15551234567")
+        );
+
+        assertThat(contact.getUpdatedAt()).isNotNull();
+    }
+
+    @Test
     void updateRejectsContactOwnedByAnotherUser() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
@@ -266,6 +288,35 @@ class ContactServiceTest {
                 .hasMessage("Page size must be between 1 and 100");
 
         verifyNoInteractions(userService, contactRepository);
+    }
+
+    @Test
+    void listRejectsPageOffsetAboveJpaLimit() {
+        assertThatThrownBy(() -> contactService.list(
+                LOGIN, 21474837, 100, null, null, null, "lastName", "asc"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Page offset must not exceed 2147483647");
+
+        verifyNoInteractions(userService, contactRepository);
+    }
+
+    @Test
+    void listEscapesLikeWildcardsInFilters() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.searchByOwner(
+                eq(OWNER_ID), any(String.class), any(String.class), any(String.class), any(Pageable.class)))
+                .thenReturn(Page.<Contact>empty());
+
+        contactService.list(LOGIN, 0, 20, "A_B%C\\D", "A_B", "C%D", "lastName", "asc");
+
+        verify(contactRepository).searchByOwner(
+                eq(OWNER_ID),
+                eq("A\\_B\\%C\\\\D"),
+                eq("A\\_B"),
+                eq("C\\%D"),
+                any(Pageable.class)
+        );
     }
 
     @Test

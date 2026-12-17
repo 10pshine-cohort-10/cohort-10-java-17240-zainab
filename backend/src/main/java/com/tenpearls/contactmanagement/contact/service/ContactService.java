@@ -111,6 +111,7 @@ public class ContactService {
         contact.clearPhones();
         applyEmails(contact, request.emails());
         applyPhones(contact, request.phones());
+        contact.markModified();
 
         Contact saved = contactRepository.saveAndFlush(contact);
         log.info("Updated contact {} for user {}", saved.getId(), owner.getId());
@@ -149,6 +150,11 @@ public class ContactService {
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new BadRequestException("Page size must be between 1 and 100");
+        }
+
+        long offset = (long) page * size;
+        if (offset > Integer.MAX_VALUE) {
+            throw new BadRequestException("Page offset must not exceed " + Integer.MAX_VALUE);
         }
     }
 
@@ -197,6 +203,13 @@ public class ContactService {
         if (trimmed.length() > MAX_FILTER_LENGTH) {
             throw new BadRequestException("Search filter is too long");
         }
-        return trimmed;
+        return escapeLike(trimmed);
+    }
+
+    private String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 }

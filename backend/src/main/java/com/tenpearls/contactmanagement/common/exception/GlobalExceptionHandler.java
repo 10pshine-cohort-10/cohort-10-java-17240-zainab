@@ -12,6 +12,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.tenpearls.contactmanagement.common.response.ApiResponse;
@@ -70,6 +71,13 @@ public class GlobalExceptionHandler {
         log.warn("Malformed request body");
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Malformed request body"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        log.warn("Invalid value for request parameter '{}'", ex.getName());
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error("Invalid value for '" + ex.getName() + "'"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
