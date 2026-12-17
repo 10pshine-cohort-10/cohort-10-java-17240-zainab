@@ -43,3 +43,49 @@ Signup accepts either an `email` or a `phone` value, but not both. Login accepts
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
 
+### Contacts
+
+All contact endpoints require an `Authorization: Bearer <token>` header. Contacts are scoped to the authenticated user.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/api/contacts` | Create a contact |
+| `GET` | `/api/contacts` | List contacts with pagination and filters |
+| `GET` | `/api/contacts/{id}` | Get a contact profile |
+| `PUT` | `/api/contacts/{id}` | Update a contact |
+| `DELETE` | `/api/contacts/{id}` | Delete a contact |
+
+List query parameters:
+
+- `page` — default `0`
+- `size` — default `20`, maximum `100`
+- `search` — matches first or last name
+- `firstName`
+- `lastName`
+- `sortBy` — `firstName`, `lastName`, `title`, `createdAt`, or `updatedAt`
+- `sortDir` — `asc` or `desc`
+
+Example create/update request:
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "title": "Engineering Manager",
+  "emails": [
+    {
+      "label": "work",
+      "email": "jane.doe@example.com"
+    }
+  ],
+  "phones": [
+    {
+      "label": "mobile",
+      "phone": "+1 (555) 123-4567"
+    }
+  ]
+}
+```
+
+Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
+
