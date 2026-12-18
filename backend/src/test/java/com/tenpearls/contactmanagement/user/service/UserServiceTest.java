@@ -15,7 +15,10 @@ import com.tenpearls.contactmanagement.user.repository.UserRepository;
 import com.tenpearls.contactmanagement.user.service.UserService;
 
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -102,6 +105,18 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isSameAs(exception);
+    }
+
+    @Test
+    void lookupMatchesLegacyUnnormalizedPhoneAccount() {
+        User legacyUser = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier("+15551234567")).thenReturn(Optional.empty());
+        when(userRepository.findPhoneAccounts()).thenReturn(List.of(legacyUser));
+
+        User found = userService.getByLoginIdentifier("+15551234567");
+
+        assertThat(found).isSameAs(legacyUser);
+        assertThat(found.getPhone()).isEqualTo("+15551234567");
     }
 
     @Test

@@ -173,6 +173,18 @@ class AuthControllerTest {
     }
 
     @Test
+    void loginWithUnnormalizedLegacyPhoneAccountReturnsToken() throws Exception {
+        saveLegacyPhoneUser("+1 (555) 123-4567", "password123");
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("+15551234567", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.user.phone").value("+15551234567"));
+    }
+
+    @Test
     void loginWithEmailIsCaseInsensitive() throws Exception {
         signup("Jane@Example.com", null, "password123");
 

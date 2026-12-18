@@ -19,6 +19,7 @@ import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import java.sql.SQLException;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 public class UserService implements UserDetailsService {
@@ -89,14 +90,14 @@ public class UserService implements UserDetailsService {
 
     @Transactional(readOnly = true)
     public User getByLoginIdentifier(String loginIdentifier) {
-        return userRepository.findByLoginIdentifier(loginIdentifier)
+        return findUserByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String loginIdentifier) throws UsernameNotFoundException {
-        User user = userRepository.findByLoginIdentifier(loginIdentifier)
+        User user = findUserByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
         return org.springframework.security.core.userdetails.User
@@ -104,5 +105,22 @@ public class UserService implements UserDetailsService {
                 .password(user.getPasswordHash())
                 .authorities("ROLE_USER")
                 .build();
+    }
+
+    private Optional<User> findUserByLoginIdentifier(String loginIdentifier) {
+        Optional<User> exact = userRepository.findByLoginIdentifier(loginIdentifier);
+        if (exact.isPresent() || LoginIdentifiers.isEmail(loginIdentifier)) {
+            return exact;
+        }
+
+        String normalizedPhone = LoginIdentifiers.normalizePhone(loginIdentifier);
+        if (normalizedPhone == null) {
+            return Optional.empty();
+        }
+
+        return userRepository.findPhoneAccounts().stream()
+                .filter(user -> normalizedPhone.equals(
+                        LoginIdentifiers.normalizePhone(user.getLoginIdentifier())))
+                .findFirst();
     }
 }

@@ -44,6 +44,16 @@ class UserRepositoryTest {
     }
 
     @Test
+    void findsPhoneAccountsOnly() {
+        userRepository.save(new User("Jane", "Doe", "jane@example.com", "hash"));
+        userRepository.save(new User("John", "Doe", "+1 (555) 123-4567", "hash"));
+
+        assertThat(userRepository.findPhoneAccounts())
+                .extracting(User::getLoginIdentifier)
+                .containsExactly("+1 (555) 123-4567");
+    }
+
+    @Test
     void existsByLoginIdentifierReturnsFalseWhenMissing() {
         assertThat(userRepository.existsByLoginIdentifier("missing@example.com")).isFalse();
     }
