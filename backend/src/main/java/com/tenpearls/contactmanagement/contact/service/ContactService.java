@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.common.response.PageResponse;
 import com.tenpearls.contactmanagement.contact.dto.ContactRequest;
@@ -104,8 +105,15 @@ public class ContactService {
 
     @Transactional
     public ContactResponse update(String loginIdentifier, Long contactId, ContactRequest request) {
+        if (request.version() == null) {
+            throw new BadRequestException("Contact version is required");
+        }
+
         User owner = userService.getByLoginIdentifier(loginIdentifier);
         Contact contact = findOwnedContactForUpdate(contactId, owner.getId());
+        if (!request.version().equals(contact.getVersion())) {
+            throw new ConflictException("Contact was modified by another request");
+        }
 
         contact.updateDetails(request.firstName(), request.lastName(), request.title());
         contact.clearEmails();

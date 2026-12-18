@@ -83,9 +83,12 @@ Example create/update request:
       "label": "mobile",
       "phone": "+1 (555) 123-4567"
     }
-  ]
+  ],
+  "version": 0
 }
 ```
+
+`version` is ignored on create and required on update. Send the `version` returned by the latest contact response; a stale version returns `409 Conflict` and leaves the contact unchanged.
 
 Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
 

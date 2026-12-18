@@ -55,6 +55,22 @@ class ContactRepositoryTest {
     }
 
     @Test
+    void incrementsVersionWhenContactChanges() {
+        User owner = saveUser("owner@example.com");
+        Contact contact = saveContact(owner, "Jane", "Doe");
+        assertThat(contact.getVersion()).isZero();
+
+        contact.updateDetails("Janet", "Smith", "Director");
+        contactRepository.saveAndFlush(contact);
+        long contactId = contact.getId();
+        entityManager.clear();
+
+        Contact reloaded = contactRepository.findById(contactId).orElseThrow();
+        assertThat(reloaded.getVersion()).isEqualTo(1L);
+        assertThat(reloaded.getFirstName()).isEqualTo("Janet");
+    }
+
+    @Test
     void findsContactByOwner() {
         User owner = saveUser("owner@example.com");
         User other = saveUser("other@example.com");

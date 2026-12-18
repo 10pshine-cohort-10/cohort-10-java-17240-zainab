@@ -27,7 +27,9 @@ public record ContactRequest(
 
         @Valid
         @Size(max = 20, message = "A contact can have at most 20 phone numbers")
-        List<@NotNull(message = "Phone entry is required") LabeledPhoneRequest> phones
+        List<@NotNull(message = "Phone entry is required") LabeledPhoneRequest> phones,
+
+        Long version
 ) {
 
     public ContactRequest {

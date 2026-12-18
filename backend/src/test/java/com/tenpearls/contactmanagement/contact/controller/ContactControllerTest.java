@@ -72,6 +72,7 @@ class ContactControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.id").isNumber())
+                .andExpect(jsonPath("$.data.version").value(0))
                 .andExpect(jsonPath("$.data.firstName").value("Jane"))
                 .andExpect(jsonPath("$.data.lastName").value("Doe"))
                 .andExpect(jsonPath("$.data.title").value("Engineering Manager"))
@@ -271,9 +272,11 @@ class ContactControllerTest {
                                 "Smith",
                                 "Director",
                                 List.of(email("personal", "janet@example.com")),
-                                List.of(phone("home", "+1 (555) 765-4321"))
+                                List.of(phone("home", "+1 (555) 765-4321")),
+                                0L
                         )))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1))
                 .andExpect(jsonPath("$.data.firstName").value("Janet"))
                 .andExpect(jsonPath("$.data.lastName").value("Smith"))
                 .andExpect(jsonPath("$.data.title").value("Director"))
@@ -306,6 +309,7 @@ class ContactControllerTest {
         ).path("data");
         Long contactId = createdData.path("id").asLong();
         String createdAt = createdData.path("updatedAt").asText();
+        long createdVersion = createdData.path("version").asLong();
 
         Thread.sleep(20);
 
@@ -317,7 +321,8 @@ class ContactControllerTest {
                                 "Doe",
                                 "Engineering Manager",
                                 List.of(email("personal", "jane.personal@example.com")),
-                                List.of(phone("mobile", "+1 (555) 123-4567"))
+                                List.of(phone("mobile", "+1 (555) 123-4567")),
+                                createdVersion
                         )))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -327,6 +332,74 @@ class ContactControllerTest {
         ).path("data");
 
         assertThat(updatedData.path("updatedAt").asText()).isNotEqualTo(createdAt);
+        assertThat(updatedData.path("version").asLong()).isEqualTo(createdVersion + 1);
+    }
+
+    @Test
+    void updateContactRejectsStaleVersion() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        MvcResult created = mockMvc.perform(post("/api/contacts")
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contactJson(
+                                "Jane",
+                                "Doe",
+                                "Engineering Manager",
+                                List.of(email("work", "jane.doe@example.com")),
+                                List.of(phone("mobile", "+1 (555) 123-4567"))
+                        )))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.version").value(0))
+                .andReturn();
+        Long contactId = contactId(created);
+
+        String updatedBody = contactJson(
+                "Janet",
+                "Smith",
+                "Director",
+                List.of(email("personal", "janet@example.com")),
+                List.of(phone("home", "+1 (555) 765-4321")),
+                0L
+        );
+        mockMvc.perform(put("/api/contacts/{id}", contactId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatedBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.firstName").value("Janet"));
+
+        mockMvc.perform(put("/api/contacts/{id}", contactId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatedBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Contact was modified by another request"));
+
+        mockMvc.perform(get("/api/contacts/{id}", contactId)
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.firstName").value("Janet"))
+                .andExpect(jsonPath("$.data.version").value(1));
+    }
+
+    @Test
+    void updateContactRequiresVersion() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        Long contactId = createContactWithDetails(token);
+
+        mockMvc.perform(put("/api/contacts/{id}", contactId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contactJson(
+                                "Janet",
+                                "Smith",
+                                null,
+                                List.of(),
+                                List.of()
+                        )))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Contact version is required"));
     }
 
     @Test
@@ -363,7 +436,8 @@ class ContactControllerTest {
                                 "Smith",
                                 null,
                                 List.of(),
-                                List.of()
+                                List.of(),
+                                0L
                         )))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Contact not found"));
@@ -413,7 +487,8 @@ class ContactControllerTest {
                                 "Doe",
                                 null,
                                 List.of(),
-                                List.of()
+                                List.of(),
+                                0L
                         )))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Invalid value for 'id'"));
@@ -547,6 +622,15 @@ class ContactControllerTest {
                                String title,
                                List<Map<String, Object>> emails,
                                List<Map<String, Object>> phones) throws JsonProcessingException {
+        return contactJson(firstName, lastName, title, emails, phones, null);
+    }
+
+    private String contactJson(String firstName,
+                               String lastName,
+                               String title,
+                               List<Map<String, Object>> emails,
+                               List<Map<String, Object>> phones,
+                               Long version) throws JsonProcessingException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("firstName", firstName);
         body.put("lastName", lastName);
@@ -555,6 +639,9 @@ class ContactControllerTest {
         }
         body.put("emails", emails);
         body.put("phones", phones);
+        if (version != null) {
+            body.put("version", version);
+        }
         return objectMapper.writeValueAsString(body);
     }
 

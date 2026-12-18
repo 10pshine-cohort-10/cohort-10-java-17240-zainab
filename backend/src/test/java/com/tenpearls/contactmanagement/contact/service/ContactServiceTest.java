@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.contact.dto.ContactRequest;
 import com.tenpearls.contactmanagement.contact.dto.ContactResponse;
@@ -86,6 +87,7 @@ class ContactServiceTest {
 
         assertThat(response.firstName()).isEqualTo("Jane");
         assertThat(response.lastName()).isEqualTo("Doe");
+        assertThat(response.version()).isZero();
         assertThat(response.emails()).hasSize(1);
         assertThat(response.phones()).hasSize(1);
     }
@@ -159,7 +161,8 @@ class ContactServiceTest {
                 CONTACT_ID,
                 request("Janet", "Smith", "Director",
                         "personal", "janet@example.com",
-                        "home", "+15557654321")
+                        "home", "+15557654321",
+                        contact.getVersion())
         );
 
         assertThat(contact.getFirstName()).isEqualTo("Janet");
@@ -190,10 +193,55 @@ class ContactServiceTest {
                 CONTACT_ID,
                 request("Jane", "Doe", "Title",
                         "personal", "new@example.com",
-                        "mobile", "+15551234567")
+                        "mobile", "+15551234567",
+                        contact.getVersion())
         );
 
         assertThat(contact.getUpdatedAt()).isNotNull();
+    }
+
+    @Test
+    void updateRejectsStaleVersionWithoutChangingContact() {
+        User owner = owner();
+        Contact contact = contactWithDetails("Jane", "Doe");
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findByIdAndOwnerIdForUpdate(CONTACT_ID, OWNER_ID))
+                .thenReturn(Optional.of(contact));
+
+        assertThatThrownBy(() -> contactService.update(
+                LOGIN,
+                CONTACT_ID,
+                request("Janet", "Smith", "Director",
+                        "personal", "janet@example.com",
+                        "home", "+15557654321",
+                        contact.getVersion() + 1)
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Contact was modified by another request");
+
+        assertThat(contact.getFirstName()).isEqualTo("Jane");
+        assertThat(contact.getLastName()).isEqualTo("Doe");
+        assertThat(contact.getTitle()).isEqualTo("Title");
+        assertThat(contact.getEmails())
+                .extracting(ContactEmail::getEmail)
+                .containsExactly("jane@example.com");
+        verify(contactRepository, never()).saveAndFlush(any(Contact.class));
+    }
+
+    @Test
+    void updateRejectsMissingVersion() {
+        assertThatThrownBy(() -> contactService.update(
+                LOGIN,
+                CONTACT_ID,
+                request("Janet", "Smith", "Director",
+                        "personal", "janet@example.com",
+                        "home", "+15557654321",
+                        null)
+        ))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Contact version is required");
+
+        verifyNoInteractions(userService, contactRepository);
     }
 
     @Test
@@ -208,7 +256,8 @@ class ContactServiceTest {
                 CONTACT_ID,
                 request("Janet", "Smith", "Director",
                         "personal", "janet@example.com",
-                        "home", "+15557654321")
+                        "home", "+15557654321",
+                        0L)
         ))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Contact not found");
@@ -388,12 +437,24 @@ class ContactServiceTest {
                                    String email,
                                    String phoneLabel,
                                    String phone) {
+        return request(firstName, lastName, title, emailLabel, email, phoneLabel, phone, null);
+    }
+
+    private ContactRequest request(String firstName,
+                                   String lastName,
+                                   String title,
+                                   String emailLabel,
+                                   String email,
+                                   String phoneLabel,
+                                   String phone,
+                                   Long version) {
         return new ContactRequest(
                 firstName,
                 lastName,
                 title,
                 List.of(new LabeledEmailRequest(emailLabel, email)),
-                List.of(new LabeledPhoneRequest(phoneLabel, phone))
+                List.of(new LabeledPhoneRequest(phoneLabel, phone)),
+                version
         );
     }
 }
