@@ -56,4 +56,20 @@ class AuthServiceTest {
         verify(jwtService).generateToken("Jane@Example.COM");
         verifyNoInteractions(userService);
     }
+
+    @Test
+    void loginBindsTokenToExactStoredIdentifierWithoutTrimming() {
+        User user = new User("Jane", "Doe", " jane@example.com ", "hash");
+        UserPrincipal principal = new UserPrincipal(user);
+        Authentication authentication =
+                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+        when(authenticationManager.authenticate(any())).thenReturn(authentication);
+        when(jwtService.generateToken(" jane@example.com ")).thenReturn("jwt-token");
+        when(jwtService.getExpirationSeconds()).thenReturn(3600L);
+
+        AuthResponse response = authService.login(new LoginRequest("jane@example.com", "password123"));
+
+        assertThat(response.user().email()).isEqualTo(" jane@example.com ");
+        verify(jwtService).generateToken(" jane@example.com ");
+    }
 }

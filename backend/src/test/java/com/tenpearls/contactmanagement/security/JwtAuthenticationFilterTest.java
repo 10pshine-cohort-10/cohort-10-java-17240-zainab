@@ -80,27 +80,28 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void trimsTokenSubjectBeforeUserLookup() throws Exception {
+    void passesExactTokenSubjectToLookup() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setMethod("GET");
         request.setRequestURI("/api/users/me");
         request.addHeader("Authorization", "Bearer token");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        UserDetails userDetails = User.withUsername("jane@example.com")
+        String paddedUsername = " \tjane@example.com\t ";
+        UserDetails userDetails = User.withUsername(paddedUsername)
                 .password("hash")
                 .roles("USER")
                 .build();
 
-        when(jwtService.extractUsername("token")).thenReturn(" \tjane@example.com\t ");
-        when(userService.loadUserByTokenSubject("jane@example.com")).thenReturn(userDetails);
+        when(jwtService.extractUsername("token")).thenReturn(paddedUsername);
+        when(userService.loadUserByTokenSubject(paddedUsername)).thenReturn(userDetails);
         when(jwtService.isTokenValid("token", userDetails)).thenReturn(true);
 
         filter.doFilter(request, response, filterChain);
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
-                .isEqualTo("jane@example.com");
-        verify(userService).loadUserByTokenSubject("jane@example.com");
+                .isEqualTo(paddedUsername);
+        verify(userService).loadUserByTokenSubject(paddedUsername);
         verify(filterChain).doFilter(request, response);
     }
 }

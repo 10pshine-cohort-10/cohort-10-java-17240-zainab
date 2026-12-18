@@ -44,7 +44,7 @@ public class JwtService {
         Date expirationDate = claims.getExpiration();
         String subject = claims.getSubject();
         return subject != null
-                && userDetails.getUsername().trim().equals(subject.trim())
+                && userDetails.getUsername().equals(subject)
                 && expirationDate != null
                 && expirationDate.after(new Date());
     }

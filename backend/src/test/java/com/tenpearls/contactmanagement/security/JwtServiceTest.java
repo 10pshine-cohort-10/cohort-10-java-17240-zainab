@@ -11,14 +11,31 @@ class JwtServiceTest {
     private static final String SECRET = "01234567890123456789012345678901";
 
     @Test
-    void acceptsTokenSubjectWithSurroundingWhitespace() {
+    void paddedTokenSubjectMatchesOnlyTheExactPaddedUsername() {
         JwtService jwtService = new JwtService(SECRET, 60);
         String token = jwtService.generateToken(" \tjane@example.com\t ");
-        UserDetails userDetails = User.withUsername("jane@example.com")
+        UserDetails paddedUser = User.withUsername(" \tjane@example.com\t ")
+                .password("hash")
+                .roles("USER")
+                .build();
+        UserDetails unpaddedUser = User.withUsername("jane@example.com")
                 .password("hash")
                 .roles("USER")
                 .build();
 
-        assertThat(jwtService.isTokenValid(token, userDetails)).isTrue();
+        assertThat(jwtService.isTokenValid(token, paddedUser)).isTrue();
+        assertThat(jwtService.isTokenValid(token, unpaddedUser)).isFalse();
+    }
+
+    @Test
+    void unpaddedTokenSubjectDoesNotMatchPaddedUsername() {
+        JwtService jwtService = new JwtService(SECRET, 60);
+        String token = jwtService.generateToken("jane@example.com");
+        UserDetails paddedUser = User.withUsername(" \tjane@example.com\t ")
+                .password("hash")
+                .roles("USER")
+                .build();
+
+        assertThat(jwtService.isTokenValid(token, paddedUser)).isFalse();
     }
 }
