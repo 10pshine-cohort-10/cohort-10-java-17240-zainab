@@ -20,8 +20,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("""
             select u from User u
-            where replace(replace(replace(replace(replace(
-                  u.loginIdentifier, ' ', ''), '(', ''), ')', ''), '.', ''), '-', '')
+            where replace(replace(replace(replace(replace(replace(
+                  u.loginIdentifier, ' ', ''), '\t', ''), '(', ''), ')', ''), '.', ''), '-', '')
                   = :normalizedPhone
             """)
     List<User> findPhoneAccountsByNormalizedNumber(@Param("normalizedPhone") String normalizedPhone,

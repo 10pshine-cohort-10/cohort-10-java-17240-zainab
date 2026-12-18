@@ -18,9 +18,12 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -73,5 +76,30 @@ class JwtAuthenticationFilterTest {
         assertThat(body.path("message").asText()).isEqualTo("Something went wrong");
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verifyNoInteractions(filterChain);
+    }
+
+    @Test
+    void trimsTokenSubjectBeforeUserLookup() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("GET");
+        request.setRequestURI("/api/users/me");
+        request.addHeader("Authorization", "Bearer token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        UserDetails userDetails = User.withUsername("jane@example.com")
+                .password("hash")
+                .roles("USER")
+                .build();
+
+        when(jwtService.extractUsername("token")).thenReturn(" \tjane@example.com\t ");
+        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(userDetails);
+        when(jwtService.isTokenValid("token", userDetails)).thenReturn(true);
+
+        filter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
+                .isEqualTo("jane@example.com");
+        verify(userDetailsService).loadUserByUsername("jane@example.com");
+        verify(filterChain).doFilter(request, response);
     }
 }

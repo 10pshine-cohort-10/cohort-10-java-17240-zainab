@@ -73,6 +73,19 @@ class UserRepositoryTest {
     }
 
     @Test
+    void findsLegacyPhoneAccountWithTabSeparators() {
+        userRepository.save(new User("Jane", "Doe", "+1\t(555)\t123-4567", "hash"));
+
+        List<User> found = userRepository.findPhoneAccountsByNormalizedNumber(
+                "+15551234567",
+                PageRequest.of(0, 2)
+        );
+
+        assertThat(found).extracting(User::getLoginIdentifier)
+                .containsExactly("+1\t(555)\t123-4567");
+    }
+
+    @Test
     void existsByLoginIdentifierIgnoreCaseReturnsFalseWhenMissing() {
         assertThat(userRepository.existsByLoginIdentifierIgnoreCase("missing@example.com")).isFalse();
     }

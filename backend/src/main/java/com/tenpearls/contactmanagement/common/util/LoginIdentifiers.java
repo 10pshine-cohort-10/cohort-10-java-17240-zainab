@@ -7,7 +7,7 @@ public final class LoginIdentifiers {
 
     public static final String PHONE_PATTERN = "^\\+?[0-9]{7,15}$";
 
-    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[ ().-]");
+    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[\\t ().-]");
 
     private LoginIdentifiers() {
     }
