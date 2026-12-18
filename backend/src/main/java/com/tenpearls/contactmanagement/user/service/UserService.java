@@ -1,5 +1,7 @@
 package com.tenpearls.contactmanagement.user.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -8,8 +10,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
+import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
@@ -19,7 +23,9 @@ import java.util.Locale;
 @Service
 public class UserService implements UserDetailsService {
 
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
     private static final String EMAIL_ALREADY_REGISTERED = "Email is already registered";
+    private static final String PHONE_ALREADY_REGISTERED = "Phone number is already registered";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -30,23 +36,51 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User create(String firstName, String lastName, String email, String rawPassword) {
-        if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
+    public User create(String firstName, String lastName, String email, String phone, String rawPassword) {
+        String loginIdentifier = resolveLoginIdentifier(email, phone);
+        boolean emailLogin = LoginIdentifiers.isEmail(loginIdentifier);
+
+        if (userRepository.existsByLoginIdentifier(loginIdentifier)) {
+            throw new DuplicateResourceException(duplicateMessage(emailLogin));
         }
 
-        User user = new User(firstName.trim(), lastName.trim(), email, passwordEncoder.encode(rawPassword));
+        User user = new User(
+                firstName.trim(),
+                lastName.trim(),
+                loginIdentifier,
+                passwordEncoder.encode(rawPassword)
+        );
+
         try {
-            return userRepository.saveAndFlush(user);
+            User saved = userRepository.saveAndFlush(user);
+            log.info("Created user account with id {}", saved.getId());
+            return saved;
         } catch (DataIntegrityViolationException ex) {
-            if (isEmailUniqueViolation(ex)) {
-                throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
+            if (isLoginIdentifierUniqueViolation(ex)) {
+                throw new DuplicateResourceException(duplicateMessage(emailLogin));
             }
             throw ex;
         }
     }
 
-    private boolean isEmailUniqueViolation(DataIntegrityViolationException ex) {
+    private String resolveLoginIdentifier(String email, String phone) {
+        String normalizedEmail = LoginIdentifiers.normalizeEmail(email);
+        String normalizedPhone = LoginIdentifiers.normalizePhone(phone);
+        boolean hasEmail = normalizedEmail != null;
+        boolean hasPhone = normalizedPhone != null;
+
+        if (hasEmail == hasPhone) {
+            throw new BadRequestException("Enter either an email or a phone number");
+        }
+
+        return hasEmail ? normalizedEmail : normalizedPhone;
+    }
+
+    private String duplicateMessage(boolean emailLogin) {
+        return emailLogin ? EMAIL_ALREADY_REGISTERED : PHONE_ALREADY_REGISTERED;
+    }
+
+    private boolean isLoginIdentifierUniqueViolation(DataIntegrityViolationException ex) {
         Throwable cause = ex.getMostSpecificCause();
         if (!(cause instanceof SQLException sqlException)) {
             return false;
@@ -70,19 +104,19 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional(readOnly = true)
-    public User getByEmail(String email) {
-        return userRepository.findByEmailIgnoreCase(email)
+    public User getByLoginIdentifier(String loginIdentifier) {
+        return userRepository.findByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        User user = userRepository.findByEmailIgnoreCase(email)
+    public UserDetails loadUserByUsername(String loginIdentifier) throws UsernameNotFoundException {
+        User user = userRepository.findByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
         return org.springframework.security.core.userdetails.User
-                .withUsername(user.getEmail())
+                .withUsername(user.getLoginIdentifier())
                 .password(user.getPasswordHash())
                 .authorities("ROLE_USER")
                 .build();

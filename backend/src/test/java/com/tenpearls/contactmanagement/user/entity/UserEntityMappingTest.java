@@ -26,7 +26,7 @@ class UserEntityMappingTest {
 
         assertNvarchar(user, "firstName");
         assertNvarchar(user, "lastName");
-        assertNvarchar(user, "email");
+        assertNvarchar(user, "loginIdentifier");
         assertNvarchar(user, "createdBy");
         assertNvarchar(user, "updatedBy");
     }
