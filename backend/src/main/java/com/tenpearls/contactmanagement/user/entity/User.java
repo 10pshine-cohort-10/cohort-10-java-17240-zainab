@@ -11,6 +11,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.tenpearls.contactmanagement.common.audit.AuditableEntity;
+import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
 
 @Entity
 @Table(
@@ -31,9 +32,13 @@ public class User extends AuditableEntity {
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
+    /**
+     * Stores the login identifier, which is either an email address or a phone number.
+     * The column keeps its original name so existing databases continue to work.
+     */
     @JdbcTypeCode(SqlTypes.NVARCHAR)
-    @Column(nullable = false, length = 255)
-    private String email;
+    @Column(name = "email", nullable = false, length = 255)
+    private String loginIdentifier;
 
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
@@ -41,10 +46,10 @@ public class User extends AuditableEntity {
     protected User() {
     }
 
-    public User(String firstName, String lastName, String email, String passwordHash) {
+    public User(String firstName, String lastName, String loginIdentifier, String passwordHash) {
         this.firstName = firstName;
         this.lastName = lastName;
-        this.email = email;
+        this.loginIdentifier = loginIdentifier;
         this.passwordHash = passwordHash;
     }
 
@@ -60,8 +65,18 @@ public class User extends AuditableEntity {
         return lastName;
     }
 
+    public String getLoginIdentifier() {
+        return loginIdentifier;
+    }
+
     public String getEmail() {
-        return email;
+        return LoginIdentifiers.isEmail(loginIdentifier) ? loginIdentifier : null;
+    }
+
+    public String getPhone() {
+        return LoginIdentifiers.isEmail(loginIdentifier)
+                ? null
+                : LoginIdentifiers.normalizePhone(loginIdentifier);
     }
 
     public String getPasswordHash() {

@@ -72,13 +72,13 @@ class AuthControllerExceptionTest {
                         .content(loginJson()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value("Invalid email or password"));
+                .andExpect(jsonPath("$.message").value("Invalid credentials"));
     }
 
     private String loginJson() {
         return """
                 {
-                  "email": "jane@example.com",
+                  "identifier": "jane@example.com",
                   "password": "password123"
                 }
                 """;

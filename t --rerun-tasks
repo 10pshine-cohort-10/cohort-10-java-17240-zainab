@@ -1,0 +1,137 @@
+warning: in the working copy of 'backend/src/main/java/com/tenpearls/contactmanagement/common/util/LoginIdentifiers.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/src/main/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilter.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/src/main/java/com/tenpearls/contactmanagement/security/JwtService.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/src/main/java/com/tenpearls/contactmanagement/user/repository/UserRepository.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/src/test/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilterTest.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/src/test/java/com/tenpearls/contactmanagement/user/repository/UserRepositoryTest.java', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/backend/src/main/java/com/tenpearls/contactmanagement/common/util/LoginIdentifiers.java b/backend/src/main/java/com/tenpearls/contactmanagement/common/util/LoginIdentifiers.java[m
+[1mindex 17bb771..c7a18f1 100644[m
+[1m--- a/backend/src/main/java/com/tenpearls/contactmanagement/common/util/LoginIdentifiers.java[m
+[1m+++ b/backend/src/main/java/com/tenpearls/contactmanagement/common/util/LoginIdentifiers.java[m
+[36m@@ -7,7 +7,7 @@[m [mpublic final class LoginIdentifiers {[m
+ [m
+     public static final String PHONE_PATTERN = "^\\+?[0-9]{7,15}$";[m
+ [m
+[31m-    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[ ().-]");[m
+[32m+[m[32m    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[\\t ().-]");[m
+ [m
+     private LoginIdentifiers() {[m
+     }[m
+[1mdiff --git a/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilter.java b/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilter.java[m
+[1mindex 3d247cf..19974fd 100644[m
+[1m--- a/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilter.java[m
+[1m+++ b/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilter.java[m
+[36m@@ -54,9 +54,9 @@[m [mpublic class JwtAuthenticationFilter extends OncePerRequestFilter {[m
+ [m
+         String token = header.substring(BEARER_PREFIX.length());[m
+         try {[m
+[31m-            String email = jwtService.extractUsername(token);[m
+[31m-            if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {[m
+[31m-                UserDetails userDetails = userDetailsService.loadUserByUsername(email);[m
+[32m+[m[32m            String username = jwtService.extractUsername(token);[m
+[32m+[m[32m            if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {[m
+[32m+[m[32m                UserDetails userDetails = userDetailsService.loadUserByUsername(username.trim());[m
+                 if (jwtService.isTokenValid(token, userDetails)) {[m
+                     UsernamePasswordAuthenticationToken authentication =[m
+                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());[m
+[1mdiff --git a/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtService.java b/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtService.java[m
+[1mindex 4750cb4..72d90ee 100644[m
+[1m--- a/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtService.java[m
+[1m+++ b/backend/src/main/java/com/tenpearls/contactmanagement/security/JwtService.java[m
+[36m@@ -42,7 +42,9 @@[m [mpublic class JwtService {[m
+     public boolean isTokenValid(String token, UserDetails userDetails) {[m
+         Claims claims = parseClaims(token);[m
+         Date expirationDate = claims.getExpiration();[m
+[31m-        return userDetails.getUsername().equals(claims.getSubject())[m
+[32m+[m[32m        String subject = claims.getSubject();[m
+[32m+[m[32m        return subject != null[m
+[32m+[m[32m                && userDetails.getUsername().trim().equals(subject.trim())[m
+                 && expirationDate != null[m
+                 && expirationDate.after(new Date());[m
+     }[m
+[1mdiff --git a/backend/src/main/java/com/tenpearls/contactmanagement/user/repository/UserRepository.java b/backend/src/main/java/com/tenpearls/contactmanagement/user/repository/UserRepository.java[m
+[1mindex 52ae1c4..6fd8b9c 100644[m
+[1m--- a/backend/src/main/java/com/tenpearls/contactmanagement/user/repository/UserRepository.java[m
+[1m+++ b/backend/src/main/java/com/tenpearls/contactmanagement/user/repository/UserRepository.java[m
+[36m@@ -20,8 +20,8 @@[m [mpublic interface UserRepository extends JpaRepository<User, Long> {[m
+ [m
+     @Query("""[m
+             select u from User u[m
+[31m-            where replace(replace(replace(replace(replace([m
+[31m-                  u.loginIdentifier, ' ', ''), '(', ''), ')', ''), '.', ''), '-', '')[m
+[32m+[m[32m            where replace(replace(replace(replace(replace(replace([m
+[32m+[m[32m                  u.loginIdentifier, ' ', ''), '\t', ''), '(', ''), ')', ''), '.', ''), '-', '')[m
+                   = :normalizedPhone[m
+             """)[m
+     List<User> findPhoneAccountsByNormalizedNumber(@Param("normalizedPhone") String normalizedPhone,[m
+[1mdiff --git a/backend/src/test/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilterTest.java b/backend/src/test/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilterTest.java[m
+[1mindex b8c1ff9..8078fb4 100644[m
+[1m--- a/backend/src/test/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilterTest.java[m
+[1m+++ b/backend/src/test/java/com/tenpearls/contactmanagement/security/JwtAuthenticationFilterTest.java[m
+[36m@@ -18,9 +18,12 @@[m [mimport org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;[m
+ import org.springframework.mock.web.MockHttpServletRequest;[m
+ import org.springframework.mock.web.MockHttpServletResponse;[m
+ import org.springframework.security.core.context.SecurityContextHolder;[m
+[32m+[m[32mimport org.springframework.security.core.userdetails.User;[m
+[32m+[m[32mimport org.springframework.security.core.userdetails.UserDetails;[m
+ import org.springframework.security.core.userdetails.UserDetailsService;[m
+ [m
+ import static org.assertj.core.api.Assertions.assertThat;[m
+[32m+[m[32mimport static org.mockito.Mockito.verify;[m
+ import static org.mockito.Mockito.verifyNoInteractions;[m
+ import static org.mockito.Mockito.when;[m
+ [m
+[36m@@ -74,4 +77,29 @@[m [mclass JwtAuthenticationFilterTest {[m
+         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();[m
+         verifyNoInteractions(filterChain);[m
+     }[m
+[32m+[m
+[32m+[m[32m    @Test[m
+[32m+[m[32m    void trimsTokenSubjectBeforeUserLookup() throws Exception {[m
+[32m+[m[32m        MockHttpServletRequest request = new MockHttpServletRequest();[m
+[32m+[m[32m        request.setMethod("GET");[m
+[32m+[m[32m        request.setRequestURI("/api/users/me");[m
+[32m+[m[32m        request.addHeader("Authorization", "Bearer token");[m
+[32m+[m[32m        MockHttpServletResponse response = new MockHttpServletResponse();[m
+[32m+[m[32m        UserDetails userDetails = User.withUsername("jane@example.com")[m
+[32m+[m[32m                .password("hash")[m
+[32m+[m[32m                .roles("USER")[m
+[32m+[m[32m                .build();[m
+[32m+[m
+[32m+[m[32m        when(jwtService.extractUsername("token")).thenReturn(" \tjane@example.com\t ");[m
+[32m+[m[32m        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(userDetails);[m
+[32m+[m[32m        when(jwtService.isTokenValid("token", userDetails)).thenReturn(true);[m
+[32m+[m
+[32m+[m[32m        filter.doFilter(request, response, filterChain);[m
+[32m+[m
+[32m+[m[32m        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();[m
+[32m+[m[32m        assertThat(SecurityContextHolder.getContext().getAuthentication().getName())[m
+[32m+[m[32m                .isEqualTo("jane@example.com");[m
+[32m+[m[32m        verify(userDetailsService).loadUserByUsername("jane@example.com");[m
+[32m+[m[32m        verify(filterChain).doFilter(request, response);[m
+[32m+[m[32m    }[m
+ }[m
+[1mdiff --git a/backend/src/test/java/com/tenpearls/contactmanagement/user/repository/UserRepositoryTest.java b/backend/src/test/java/com/tenpearls/contactmanagement/user/repository/UserRepositoryTest.java[m
+[1mindex 82790b4..8e82dd9 100644[m
+[1m--- a/backend/src/test/java/com/tenpearls/contactmanagement/user/repository/UserRepositoryTest.java[m
+[1m+++ b/backend/src/test/java/com/tenpearls/contactmanagement/user/repository/UserRepositoryTest.java[m
+[36m@@ -72,6 +72,19 @@[m [mclass UserRepositoryTest {[m
+                 .doesNotContain("jane@example.com");[m
+     }[m
+ [m
+[32m+[m[32m    @Test[m
+[32m+[m[32m    void findsLegacyPhoneAccountWithTabSeparators() {[m
+[32m+[m[32m        userRepository.save(new User("Jane", "Doe", "+1\t(555)\t123-4567", "hash"));[m
+[32m+[m
+[32m+[m[32m        List<User> found = userRepository.findPhoneAccountsByNormalizedNumber([m
+[32m+[m[32m                "+15551234567",[m
+[32m+[m[32m                PageRequest.of(0, 2)[m
+[32m+[m[32m        );[m
+[32m+[m
+[32m+[m[32m        assertThat(found).extracting(User::getLoginIdentifier)[m
+[32m+[m[32m                .containsExactly("+1\t(555)\t123-4567");[m
+[32m+[m[32m    }[m
+[32m+[m
+     @Test[m
+     void existsByLoginIdentifierIgnoreCaseReturnsFalseWhenMissing() {[m
+         assertThat(userRepository.existsByLoginIdentifierIgnoreCase("missing@example.com")).isFalse();[m
