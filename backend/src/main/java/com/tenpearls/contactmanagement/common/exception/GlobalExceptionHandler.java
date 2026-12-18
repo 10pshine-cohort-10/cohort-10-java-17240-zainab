@@ -54,7 +54,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiResponse<Void>> handleAuthentication(AuthenticationException ex) {
-        log.warn("Authentication failed: {}", ex.getClass().getSimpleName());
+        log.debug("Authentication failed: {}", ex.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Invalid credentials"));
     }
@@ -67,7 +67,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
-        log.warn("Malformed request body");
+        log.debug("Malformed request body");
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Malformed request body"));
     }
@@ -78,7 +78,7 @@ public class GlobalExceptionHandler {
         ex.getBindingResult().getFieldErrors()
                 .forEach(error -> fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage()));
 
-        log.warn("Validation failed for fields: {}", fieldErrors.keySet());
+        log.debug("Validation failed for fields: {}", fieldErrors.keySet());
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Validation failed", fieldErrors));
     }
