@@ -3,6 +3,7 @@ package com.tenpearls.contactmanagement.auth;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tenpearls.contactmanagement.security.JwtService;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
@@ -20,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -41,6 +43,9 @@ class AuthControllerTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtService jwtService;
 
     @BeforeEach
     void clearUsers() {
@@ -162,7 +167,7 @@ class AuthControllerTest {
 
     @Test
     void loginWithLegacyPhoneAccountReturnsToken() throws Exception {
-        saveLegacyPhoneUser("+15551234567", "password123");
+        saveLegacyUser("+15551234567", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -174,7 +179,7 @@ class AuthControllerTest {
 
     @Test
     void loginWithUnnormalizedLegacyPhoneAccountReturnsToken() throws Exception {
-        saveLegacyPhoneUser("+1 (555) 123-4567", "password123");
+        saveLegacyUser("+1 (555) 123-4567", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -196,6 +201,50 @@ class AuthControllerTest {
     }
 
     @Test
+    void loginWithLegacyUppercaseEmailUsesStoredIdentifierInToken() throws Exception {
+        saveLegacyUser("Jane@Example.COM", "password123");
+
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.email").value("Jane@Example.COM"))
+                .andReturn();
+
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+        String token = response.path("data").path("token").asText();
+        assertThat(jwtService.extractUsername(token)).isEqualTo("Jane@Example.COM");
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email").value("Jane@Example.COM"));
+    }
+
+    @Test
+    void loginRejectsAmbiguousLegacyPhoneAccount() throws Exception {
+        saveLegacyUser("+1 (555) 123-4567", "password123");
+        saveLegacyUser("+1.555.123.4567", "password123");
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("+15551234567", "password123")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid credentials"));
+    }
+
+    @Test
+    void signupRejectsDuplicateLegacyEmailIgnoringCase() throws Exception {
+        saveLegacyUser("Jane@Example.COM", "password123");
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", null, "password456")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Email is already registered"));
+    }
+
+    @Test
     void loginAcceptsLegacyEmailField() throws Exception {
         signup("jane@example.com", null, "password123");
 
@@ -208,7 +257,7 @@ class AuthControllerTest {
 
     @Test
     void loginAcceptsLegacyPhoneField() throws Exception {
-        saveLegacyPhoneUser("+15551234567", "password123");
+        saveLegacyUser("+15551234567", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -286,8 +335,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.email").value("jane@example.com"));
     }
 
-    private void saveLegacyPhoneUser(String phone, String password) {
-        userRepository.save(new User("Jane", "Doe", phone, passwordEncoder.encode(password)));
+    private void saveLegacyUser(String loginIdentifier, String password) {
+        userRepository.save(new User("Jane", "Doe", loginIdentifier, passwordEncoder.encode(password)));
     }
 
     private String signup(String email, String phone, String password) throws Exception {

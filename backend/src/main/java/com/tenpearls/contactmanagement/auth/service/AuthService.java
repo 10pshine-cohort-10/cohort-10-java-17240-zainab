@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,6 +12,7 @@ import com.tenpearls.contactmanagement.auth.dto.AuthResponse;
 import com.tenpearls.contactmanagement.auth.dto.LoginRequest;
 import com.tenpearls.contactmanagement.auth.dto.SignupRequest;
 import com.tenpearls.contactmanagement.security.JwtService;
+import com.tenpearls.contactmanagement.security.UserPrincipal;
 import com.tenpearls.contactmanagement.user.dto.UserResponse;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.service.UserService;
@@ -45,11 +47,12 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
-        authenticationManager.authenticate(
+        Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.identifier(), request.password())
         );
 
-        User user = userService.getByLoginIdentifier(request.identifier());
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        User user = principal.getUser();
         log.info("User {} logged in", user.getId());
         return createAuthResponse(user);
     }

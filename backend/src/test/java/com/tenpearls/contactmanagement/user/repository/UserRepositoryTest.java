@@ -5,10 +5,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 
 import com.tenpearls.contactmanagement.common.audit.AuditingConfig;
 import com.tenpearls.contactmanagement.user.entity.User;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,18 +46,35 @@ class UserRepositoryTest {
     }
 
     @Test
-    void findsPhoneAccountsOnly() {
-        userRepository.save(new User("Jane", "Doe", "jane@example.com", "hash"));
-        userRepository.save(new User("John", "Doe", "+1 (555) 123-4567", "hash"));
+    void findsLegacyEmailIgnoringCase() {
+        userRepository.save(new User("Jane", "Doe", "Jane@Example.COM", "hash"));
 
-        assertThat(userRepository.findPhoneAccounts())
+        assertThat(userRepository.findTop2ByLoginIdentifierIgnoreCase("jane@example.com"))
                 .extracting(User::getLoginIdentifier)
-                .containsExactly("+1 (555) 123-4567");
+                .containsExactly("Jane@Example.COM");
+        assertThat(userRepository.existsByLoginIdentifierIgnoreCase("jane@example.com")).isTrue();
     }
 
     @Test
-    void existsByLoginIdentifierReturnsFalseWhenMissing() {
-        assertThat(userRepository.existsByLoginIdentifier("missing@example.com")).isFalse();
+    void findsPhoneAccountsByNormalizedNumberWithLimit() {
+        userRepository.save(new User("Jane", "Doe", "jane@example.com", "hash"));
+        userRepository.save(new User("Jane", "Doe", "+1 (555) 123-4567", "hash"));
+        userRepository.save(new User("Jane", "Doe", "+1.555.123.4567", "hash"));
+        userRepository.save(new User("Jane", "Doe", "+15551234567", "hash"));
+
+        List<User> found = userRepository.findPhoneAccountsByNormalizedNumber(
+                "+15551234567",
+                PageRequest.of(0, 2)
+        );
+
+        assertThat(found).hasSize(2);
+        assertThat(found).extracting(User::getLoginIdentifier)
+                .doesNotContain("jane@example.com");
+    }
+
+    @Test
+    void existsByLoginIdentifierIgnoreCaseReturnsFalseWhenMissing() {
+        assertThat(userRepository.existsByLoginIdentifierIgnoreCase("missing@example.com")).isFalse();
     }
 
     @Test

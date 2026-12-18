@@ -3,6 +3,7 @@ package com.tenpearls.contactmanagement.user.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -14,10 +15,12 @@ import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
+import com.tenpearls.contactmanagement.security.UserPrincipal;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -42,7 +45,7 @@ public class UserService implements UserDetailsService {
             throw new BadRequestException("Email is required");
         }
 
-        if (userRepository.existsByLoginIdentifier(loginIdentifier)) {
+        if (userRepository.existsByLoginIdentifierIgnoreCase(loginIdentifier)) {
             throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
         }
 
@@ -100,27 +103,28 @@ public class UserService implements UserDetailsService {
         User user = findUserByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
-        return org.springframework.security.core.userdetails.User
-                .withUsername(user.getLoginIdentifier())
-                .password(user.getPasswordHash())
-                .authorities("ROLE_USER")
-                .build();
+        return new UserPrincipal(user);
     }
 
     private Optional<User> findUserByLoginIdentifier(String loginIdentifier) {
-        Optional<User> exact = userRepository.findByLoginIdentifier(loginIdentifier);
-        if (exact.isPresent() || LoginIdentifiers.isEmail(loginIdentifier)) {
-            return exact;
-        }
-
-        String normalizedPhone = LoginIdentifiers.normalizePhone(loginIdentifier);
-        if (normalizedPhone == null) {
+        String normalizedIdentifier = LoginIdentifiers.normalize(loginIdentifier);
+        if (normalizedIdentifier == null) {
             return Optional.empty();
         }
 
-        return userRepository.findPhoneAccounts().stream()
-                .filter(user -> normalizedPhone.equals(
-                        LoginIdentifiers.normalizePhone(user.getLoginIdentifier())))
-                .findFirst();
+        List<User> matches;
+        if (LoginIdentifiers.isEmail(normalizedIdentifier)) {
+            matches = userRepository.findTop2ByLoginIdentifierIgnoreCase(normalizedIdentifier);
+        } else {
+            matches = userRepository.findPhoneAccountsByNormalizedNumber(
+                    normalizedIdentifier,
+                    PageRequest.of(0, 2)
+            );
+        }
+
+        if (matches.size() > 1) {
+            throw new UsernameNotFoundException("Multiple accounts match login identifier");
+        }
+        return matches.stream().findFirst();
     }
 }
