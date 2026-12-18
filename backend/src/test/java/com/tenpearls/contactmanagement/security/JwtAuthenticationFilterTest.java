@@ -20,7 +20,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
+
+import com.tenpearls.contactmanagement.user.service.UserService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -34,7 +35,7 @@ class JwtAuthenticationFilterTest {
     private JwtService jwtService;
 
     @Mock
-    private UserDetailsService userDetailsService;
+    private UserService userService;
 
     @Mock
     private FilterChain filterChain;
@@ -45,7 +46,7 @@ class JwtAuthenticationFilterTest {
     @BeforeEach
     void setUp() {
         objectMapper = Jackson2ObjectMapperBuilder.json().build();
-        filter = new JwtAuthenticationFilter(jwtService, userDetailsService, objectMapper);
+        filter = new JwtAuthenticationFilter(jwtService, userService, objectMapper);
         SecurityContextHolder.clearContext();
     }
 
@@ -63,7 +64,7 @@ class JwtAuthenticationFilterTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         when(jwtService.extractUsername("token")).thenReturn("jane@example.com");
-        when(userDetailsService.loadUserByUsername("jane@example.com"))
+        when(userService.loadUserByTokenSubject("jane@example.com"))
                 .thenThrow(new DataAccessResourceFailureException("database unavailable"));
 
         filter.doFilter(request, response, filterChain);
@@ -91,7 +92,7 @@ class JwtAuthenticationFilterTest {
                 .build();
 
         when(jwtService.extractUsername("token")).thenReturn(" \tjane@example.com\t ");
-        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(userDetails);
+        when(userService.loadUserByTokenSubject("jane@example.com")).thenReturn(userDetails);
         when(jwtService.isTokenValid("token", userDetails)).thenReturn(true);
 
         filter.doFilter(request, response, filterChain);
@@ -99,7 +100,7 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
                 .isEqualTo("jane@example.com");
-        verify(userDetailsService).loadUserByUsername("jane@example.com");
+        verify(userService).loadUserByTokenSubject("jane@example.com");
         verify(filterChain).doFilter(request, response);
     }
 }

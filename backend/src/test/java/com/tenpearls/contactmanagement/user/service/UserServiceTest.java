@@ -151,6 +151,33 @@ class UserServiceTest {
     }
 
     @Test
+    void tokenSubjectUsesExactMatchBeforeNormalizedLookup() {
+        User exactUser = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier("+1 (555) 123-4567"))
+                .thenReturn(Optional.of(exactUser));
+
+        UserDetails details = userService.loadUserByTokenSubject("+1 (555) 123-4567");
+
+        assertThat(details).isInstanceOf(UserPrincipal.class);
+        assertThat(((UserPrincipal) details).getUser()).isSameAs(exactUser);
+        verify(userRepository, never())
+                .findPhoneAccountsByNormalizedNumber(anyString(), any(Pageable.class));
+    }
+
+    @Test
+    void tokenSubjectFallsBackToNormalizedLookupWhenExactMatchIsMissing() {
+        User legacyUser = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier("+15551234567")).thenReturn(Optional.empty());
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15551234567"), any(Pageable.class)))
+                .thenReturn(List.of(legacyUser));
+
+        UserDetails details = userService.loadUserByTokenSubject("+15551234567");
+
+        assertThat(details).isInstanceOf(UserPrincipal.class);
+        assertThat(((UserPrincipal) details).getUser()).isSameAs(legacyUser);
+    }
+
+    @Test
     void lookupMissUsesBoundedPhoneQuery() {
         when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15550000000"), any(Pageable.class)))
                 .thenReturn(List.of());

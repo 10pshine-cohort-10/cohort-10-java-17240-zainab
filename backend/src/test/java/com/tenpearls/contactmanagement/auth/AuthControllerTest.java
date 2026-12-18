@@ -234,6 +234,18 @@ class AuthControllerTest {
     }
 
     @Test
+    void bearerTokenForExactLegacyPhoneWorksWithNormalizedDuplicate() throws Exception {
+        saveLegacyUser("+1 (555) 123-4567", "password123");
+        saveLegacyUser("+1.555.123.4567", "password456");
+        String token = jwtService.generateToken("+1 (555) 123-4567");
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phone").value("+15551234567"));
+    }
+
+    @Test
     void signupRejectsDuplicateLegacyEmailIgnoringCase() throws Exception {
         saveLegacyUser("Jane@Example.COM", "password123");
 

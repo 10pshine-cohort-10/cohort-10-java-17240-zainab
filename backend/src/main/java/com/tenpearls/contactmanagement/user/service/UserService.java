@@ -106,6 +106,20 @@ public class UserService implements UserDetailsService {
         return new UserPrincipal(user);
     }
 
+    @Transactional(readOnly = true)
+    public UserDetails loadUserByTokenSubject(String tokenSubject) {
+        String subject = tokenSubject == null ? null : tokenSubject.trim();
+        if (subject == null || subject.isEmpty()) {
+            throw new UsernameNotFoundException("User not found");
+        }
+
+        User user = userRepository.findByLoginIdentifier(subject)
+                .or(() -> findUserByLoginIdentifier(subject))
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+
+        return new UserPrincipal(user);
+    }
+
     private Optional<User> findUserByLoginIdentifier(String loginIdentifier) {
         String normalizedIdentifier = LoginIdentifiers.normalize(loginIdentifier);
         if (normalizedIdentifier == null) {
