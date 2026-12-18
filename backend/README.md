@@ -43,3 +43,7 @@ Signup accepts either an `email` or a `phone` value, but not both. Login accepts
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
 
+### Rollback and compatibility
+
+A build that only accepts email cannot sign in a phone-only account. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
+
