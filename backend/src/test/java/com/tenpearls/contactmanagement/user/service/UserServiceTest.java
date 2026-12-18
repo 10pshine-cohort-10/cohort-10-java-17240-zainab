@@ -27,7 +27,6 @@ import static org.mockito.Mockito.when;
 class UserServiceTest {
 
     private static final String EMAIL = "jane@example.com";
-    private static final String PHONE = "+15551234567";
     private static final String PASSWORD = "password123";
     private static final String ENCODED_PASSWORD = "encoded-password";
 
@@ -44,20 +43,9 @@ class UserServiceTest {
     void sequentialDuplicateEmailUsesSameMessage() {
         when(userRepository.existsByLoginIdentifier(EMAIL)).thenReturn(true);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
-
-        verify(userRepository, never()).saveAndFlush(any(User.class));
-    }
-
-    @Test
-    void sequentialDuplicatePhoneUsesSameMessage() {
-        when(userRepository.existsByLoginIdentifier(PHONE)).thenReturn(true);
-
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PHONE, PASSWORD))
-                .isInstanceOf(DuplicateResourceException.class)
-                .hasMessage("Phone number is already registered");
 
         verify(userRepository, never()).saveAndFlush(any(User.class));
     }
@@ -72,7 +60,7 @@ class UserServiceTest {
         );
         stubSaveFailure(cause);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
     }
@@ -87,7 +75,7 @@ class UserServiceTest {
         );
         stubSaveFailure(cause);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
     }
@@ -100,7 +88,7 @@ class UserServiceTest {
                 2627
         ));
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isSameAs(exception);
     }
 
@@ -112,24 +100,24 @@ class UserServiceTest {
                 515
         ));
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isSameAs(exception);
     }
 
     @Test
-    void rejectsBothEmailAndPhone() {
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PHONE, PASSWORD))
+    void rejectsMissingEmail() {
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Enter either an email or a phone number");
+                .hasMessage("Email is required");
 
         verify(userRepository, never()).existsByLoginIdentifier(anyString());
     }
 
     @Test
-    void rejectsMissingEmailAndPhone() {
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, null, PASSWORD))
+    void rejectsBlankEmail() {
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", "   ", PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Enter either an email or a phone number");
+                .hasMessage("Email is required");
 
         verify(userRepository, never()).existsByLoginIdentifier(anyString());
     }

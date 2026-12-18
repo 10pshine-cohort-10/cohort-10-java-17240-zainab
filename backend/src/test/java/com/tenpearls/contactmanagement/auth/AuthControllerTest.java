@@ -3,6 +3,7 @@ package com.tenpearls.contactmanagement.auth;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -37,6 +39,9 @@ class AuthControllerTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @BeforeEach
     void clearUsers() {
         userRepository.deleteAll();
@@ -55,42 +60,30 @@ class AuthControllerTest {
     }
 
     @Test
-    void signupWithPhoneReturnsToken() throws Exception {
+    void signupRejectsPhoneOnly() throws Exception {
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(null, "+1 (555) 123-4567", "password123")))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.user.phone").value("+15551234567"))
-                .andExpect(jsonPath("$.data.user.email").doesNotExist());
-    }
-
-    @Test
-    void signupRejectsBothEmailAndPhone() throws Exception {
-        mockMvc.perform(post("/api/auth/signup")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("jane@example.com", "+15551234567", "password123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.loginIdentifierProvided")
-                        .value("Enter either an email or a phone number"));
+                .andExpect(jsonPath("$.data.email").value("Email is required"));
     }
 
     @Test
-    void signupRejectsMissingEmailAndPhone() throws Exception {
+    void signupRejectsMissingEmail() throws Exception {
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(null, null, "password123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.loginIdentifierProvided")
-                        .value("Enter either an email or a phone number"));
+                .andExpect(jsonPath("$.data.email").value("Email is required"));
     }
 
     @Test
-    void signupRejectsInvalidPhone() throws Exception {
+    void signupRejectsInvalidEmail() throws Exception {
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson(null, "12345", "password123")))
+                        .content(signupJson("not-an-email", null, "password123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.phone").value("Enter a valid phone number"));
+                .andExpect(jsonPath("$.data.email").value("Enter a valid email"));
     }
 
     @Test
@@ -103,18 +96,6 @@ class AuthControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("Email is already registered"));
-    }
-
-    @Test
-    void signupRejectsDuplicatePhone() throws Exception {
-        signup(null, "+15551234567", "password123");
-
-        mockMvc.perform(post("/api/auth/signup")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson(null, "+1 (555) 123-4567", "password456")))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value("Phone number is already registered"));
     }
 
     @Test
@@ -180,8 +161,8 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginWithPhoneReturnsToken() throws Exception {
-        signup(null, "+15551234567", "password123");
+    void loginWithLegacyPhoneAccountReturnsToken() throws Exception {
+        saveLegacyPhoneUser("+15551234567", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -215,7 +196,7 @@ class AuthControllerTest {
 
     @Test
     void loginAcceptsLegacyPhoneField() throws Exception {
-        signup(null, "+15551234567", "password123");
+        saveLegacyPhoneUser("+15551234567", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -291,6 +272,10 @@ class AuthControllerTest {
                         .header("Authorization", "bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value("jane@example.com"));
+    }
+
+    private void saveLegacyPhoneUser(String phone, String password) {
+        userRepository.save(new User("Jane", "Doe", phone, passwordEncoder.encode(password)));
     }
 
     private String signup(String email, String phone, String password) throws Exception {

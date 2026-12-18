@@ -38,7 +38,6 @@ public class AuthService {
                 request.firstName(),
                 request.lastName(),
                 request.email(),
-                request.phone(),
                 request.password()
         );
 

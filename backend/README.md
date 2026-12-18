@@ -32,7 +32,7 @@ sh ./gradlew test
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
 
-Signup accepts either an `email` or a `phone` value, but not both. Login accepts either one in the `identifier` field:
+Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
 
 ```json
 {
@@ -45,5 +45,5 @@ For existing clients, login also accepts `email` or `phone` as aliases for `iden
 
 ### Rollback and compatibility
 
-A build that only accepts email cannot sign in a phone-only account. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
+New signups require email, so phone-only rows can only be pre-existing legacy accounts. A build that only accepts email cannot sign in those legacy accounts. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
 

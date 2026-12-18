@@ -25,7 +25,6 @@ public class UserService implements UserDetailsService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
     private static final String EMAIL_ALREADY_REGISTERED = "Email is already registered";
-    private static final String PHONE_ALREADY_REGISTERED = "Phone number is already registered";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -36,12 +35,14 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User create(String firstName, String lastName, String email, String phone, String rawPassword) {
-        String loginIdentifier = resolveLoginIdentifier(email, phone);
-        boolean emailLogin = LoginIdentifiers.isEmail(loginIdentifier);
+    public User create(String firstName, String lastName, String email, String rawPassword) {
+        String loginIdentifier = LoginIdentifiers.normalizeEmail(email);
+        if (loginIdentifier == null) {
+            throw new BadRequestException("Email is required");
+        }
 
         if (userRepository.existsByLoginIdentifier(loginIdentifier)) {
-            throw new DuplicateResourceException(duplicateMessage(emailLogin));
+            throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
         }
 
         User user = new User(
@@ -57,27 +58,10 @@ public class UserService implements UserDetailsService {
             return saved;
         } catch (DataIntegrityViolationException ex) {
             if (isLoginIdentifierUniqueViolation(ex)) {
-                throw new DuplicateResourceException(duplicateMessage(emailLogin));
+                throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
             }
             throw ex;
         }
-    }
-
-    private String resolveLoginIdentifier(String email, String phone) {
-        String normalizedEmail = LoginIdentifiers.normalizeEmail(email);
-        String normalizedPhone = LoginIdentifiers.normalizePhone(phone);
-        boolean hasEmail = normalizedEmail != null;
-        boolean hasPhone = normalizedPhone != null;
-
-        if (hasEmail == hasPhone) {
-            throw new BadRequestException("Enter either an email or a phone number");
-        }
-
-        return hasEmail ? normalizedEmail : normalizedPhone;
-    }
-
-    private String duplicateMessage(boolean emailLogin) {
-        return emailLogin ? EMAIL_ALREADY_REGISTERED : PHONE_ALREADY_REGISTERED;
     }
 
     private boolean isLoginIdentifierUniqueViolation(DataIntegrityViolationException ex) {
