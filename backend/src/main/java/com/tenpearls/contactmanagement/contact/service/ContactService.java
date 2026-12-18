@@ -94,7 +94,8 @@ public class ContactService {
         return PageResponse.from(contacts, ContactSummaryResponse::from);
     }
 
-    @Transactional(readOnly = true)
+    // Read-write so PostgreSQL accepts the shared row lock (FOR SHARE).
+    @Transactional
     public ContactResponse get(String loginIdentifier, Long contactId) {
         User owner = userService.getByLoginIdentifier(loginIdentifier);
         Contact contact = findOwnedContact(contactId, owner.getId());
@@ -128,7 +129,7 @@ public class ContactService {
     }
 
     private Contact findOwnedContact(Long contactId, Long ownerId) {
-        return contactRepository.findByIdAndOwnerId(contactId, ownerId)
+        return contactRepository.findByIdAndOwnerIdForShare(contactId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Contact not found"));
     }
 

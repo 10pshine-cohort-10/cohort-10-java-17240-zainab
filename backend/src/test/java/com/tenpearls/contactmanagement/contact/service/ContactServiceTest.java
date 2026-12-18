@@ -122,7 +122,7 @@ class ContactServiceTest {
         User owner = owner();
         Contact contact = contactWithDetails("Jane", "Doe");
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForShare(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.of(contact));
 
         ContactResponse response = contactService.get(LOGIN, CONTACT_ID);
@@ -136,7 +136,7 @@ class ContactServiceTest {
     void getRejectsContactOwnedByAnotherUser() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
-        when(contactRepository.findByIdAndOwnerId(CONTACT_ID, OWNER_ID))
+        when(contactRepository.findByIdAndOwnerIdForShare(CONTACT_ID, OWNER_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> contactService.get(LOGIN, CONTACT_ID))

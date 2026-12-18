@@ -15,6 +15,11 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
 
     Optional<Contact> findByIdAndOwnerId(Long id, Long ownerId);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select c from Contact c where c.id = :id and c.owner.id = :ownerId")
+    Optional<Contact> findByIdAndOwnerIdForShare(@Param("id") Long id,
+                                                 @Param("ownerId") Long ownerId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Contact c where c.id = :id and c.owner.id = :ownerId")
     Optional<Contact> findByIdAndOwnerIdForUpdate(@Param("id") Long id,

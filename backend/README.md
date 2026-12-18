@@ -96,6 +96,7 @@ Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary 
 This backend stores contacts and supports phone-only accounts. If you roll back to a build that predates those features, keep the existing database and signing key, and expect the older build to:
 
 - reject phone-only sign-in because it requires an email;
+- reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
 - have no contact endpoints, so stored contacts cannot be read or written.
 
 Retain a phone-capable login path and a contact-capable backend, or restore a compatible version against the preserved database. Do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.

@@ -27,21 +27,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(BadRequestException ex) {
-        log.warn("Bad request: {}", ex.getMessage());
+        log.debug("Bad request: {}", ex.getMessage());
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotFound(ResourceNotFoundException ex) {
-        log.warn("Resource not found: {}", ex.getMessage());
+        log.debug("Resource not found: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
     @ExceptionHandler(DuplicateResourceException.class)
     public ResponseEntity<ApiResponse<Void>> handleDuplicate(DuplicateResourceException ex) {
-        log.warn("Duplicate resource: {}", ex.getMessage());
+        log.debug("Duplicate resource: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.error(ex.getMessage()));
     }
@@ -55,7 +55,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiResponse<Void>> handleAuthentication(AuthenticationException ex) {
-        log.warn("Authentication failed: {}", ex.getClass().getSimpleName());
+        log.debug("Authentication failed: {}", ex.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Invalid credentials"));
     }
@@ -68,14 +68,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
-        log.warn("Malformed request body");
+        log.debug("Malformed request body");
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Malformed request body"));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        log.warn("Invalid value for request parameter '{}'", ex.getName());
+        log.debug("Invalid value for request parameter '{}'", ex.getName());
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Invalid value for '" + ex.getName() + "'"));
     }
@@ -86,7 +86,7 @@ public class GlobalExceptionHandler {
         ex.getBindingResult().getFieldErrors()
                 .forEach(error -> fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage()));
 
-        log.warn("Validation failed for fields: {}", fieldErrors.keySet());
+        log.debug("Validation failed for fields: {}", fieldErrors.keySet());
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Validation failed", fieldErrors));
     }
@@ -94,6 +94,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception ex) {
         if (ex instanceof ErrorResponse errorResponse) {
+            if (errorResponse.getStatusCode().is5xxServerError()) {
+                log.error("Request failed with status {}", errorResponse.getStatusCode().value(), ex);
+            }
             return fromErrorResponse(errorResponse);
         }
 

@@ -81,6 +81,20 @@ class ContactRepositoryTest {
     }
 
     @Test
+    void readsContactByOwnerWithSharedLock() {
+        User owner = saveUser("owner@example.com");
+        User other = saveUser("other@example.com");
+        Contact contact = saveContact(owner, "Jane", "Doe");
+
+        Optional<Contact> found =
+                contactRepository.findByIdAndOwnerIdForShare(contact.getId(), owner.getId());
+
+        assertThat(found).isPresent();
+        assertThat(contactRepository.findByIdAndOwnerIdForShare(contact.getId(), other.getId()))
+                .isEmpty();
+    }
+
+    @Test
     void searchMatchesFirstNameOrLastNameCaseInsensitively() {
         User owner = saveUser("owner@example.com");
         saveContact(owner, "Alice", "Smith");
