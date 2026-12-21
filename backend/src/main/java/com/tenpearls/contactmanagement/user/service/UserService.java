@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
@@ -18,6 +19,7 @@ import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Locale;
 
 @Service
@@ -113,16 +115,27 @@ public class UserService implements UserDetailsService {
     public void changePassword(String loginIdentifier, String currentPassword, String newPassword) {
         User user = userRepository.findByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        String currentPasswordHash = user.getPasswordHash();
 
-        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+        if (!passwordEncoder.matches(currentPassword, currentPasswordHash)) {
             throw new BadRequestException("Current password is incorrect");
         }
 
-        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+        if (passwordEncoder.matches(newPassword, currentPasswordHash)) {
             throw new BadRequestException("New password must be different from the current password");
         }
 
-        user.updatePasswordHash(passwordEncoder.encode(newPassword));
+        int updated = userRepository.updatePasswordHashIfCurrent(
+                user.getId(),
+                currentPasswordHash,
+                passwordEncoder.encode(newPassword),
+                Instant.now(),
+                loginIdentifier
+        );
+        if (updated == 0) {
+            throw new ConflictException("Password was changed by another request");
+        }
+
         log.info("Changed password for user {}", user.getId());
     }
 

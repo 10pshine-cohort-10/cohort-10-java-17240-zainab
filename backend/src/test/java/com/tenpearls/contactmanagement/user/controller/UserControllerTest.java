@@ -115,6 +115,46 @@ class UserControllerTest {
     }
 
     @Test
+    void changePasswordRejectsMissingFields() throws Exception {
+        String token = signupAndGetToken("jane@example.com", null, "password123");
+
+        mockMvc.perform(put("/api/users/me/password")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.currentPassword").value("Current password is required"))
+                .andExpect(jsonPath("$.data.newPassword").value("New password is required"));
+    }
+
+    @Test
+    void changePasswordRejectsBlankNewPassword() throws Exception {
+        String token = signupAndGetToken("jane@example.com", null, "password123");
+
+        mockMvc.perform(put("/api/users/me/password")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordJson("password123", "        ")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.newPassword").value("New password is required"));
+    }
+
+    @Test
+    void changePasswordRejectsCurrentPasswordOver72Utf8Bytes() throws Exception {
+        String token = signupAndGetToken("jane@example.com", null, "password123");
+        String currentPassword = "\u00e9".repeat(37);
+
+        mockMvc.perform(put("/api/users/me/password")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordJson(currentPassword, "newPassword123")
+                                .getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.currentPassword")
+                        .value("Current password must be at most 72 UTF-8 bytes"));
+    }
+
+    @Test
     void changePasswordRejectsPasswordOver72Utf8Bytes() throws Exception {
         String token = signupAndGetToken("jane@example.com", null, "password123");
         String newPassword = "\u00e9".repeat(37);
@@ -127,6 +167,31 @@ class UserControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.newPassword")
                         .value("New password must be at most 72 UTF-8 bytes"));
+    }
+
+    @Test
+    void changePasswordOnlyAffectsAuthenticatedUser() throws Exception {
+        String janeToken = signupAndGetToken("jane@example.com", null, "password123");
+        signupAndGetToken("john@example.com", null, "password123");
+
+        mockMvc.perform(put("/api/users/me/password")
+                        .header("Authorization", "Bearer " + janeToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordJson("password123", "newPassword123")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("john@example.com", "password123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", "password123")))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", "newPassword123")))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -80,8 +80,4 @@ public class User extends AuditableEntity {
     public String getPasswordHash() {
         return passwordHash;
     }
-
-    public void updatePasswordHash(String passwordHash) {
-        this.passwordHash = passwordHash;
-    }
 }

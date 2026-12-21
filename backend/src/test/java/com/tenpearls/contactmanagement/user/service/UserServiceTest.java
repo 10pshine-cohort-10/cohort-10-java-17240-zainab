@@ -9,6 +9,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.user.entity.User;
@@ -16,12 +17,14 @@ import com.tenpearls.contactmanagement.user.repository.UserRepository;
 import com.tenpearls.contactmanagement.user.service.UserService;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -146,11 +149,37 @@ class UserServiceTest {
         when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
         when(passwordEncoder.matches(newPassword, ENCODED_PASSWORD)).thenReturn(false);
         when(passwordEncoder.encode(newPassword)).thenReturn(newEncodedPassword);
+        when(userRepository.updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        )).thenReturn(1);
 
         userService.changePassword(EMAIL, PASSWORD, newPassword);
 
-        assertThat(user.getPasswordHash()).isEqualTo(newEncodedPassword);
-        verify(passwordEncoder).encode(newPassword);
+        verify(userRepository).updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        );
+    }
+
+    @Test
+    void changePasswordRejectsConcurrentCredentialChange() {
+        String newPassword = "newPassword123";
+        String newEncodedPassword = "new-encoded-password";
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.matches(newPassword, ENCODED_PASSWORD)).thenReturn(false);
+        when(passwordEncoder.encode(newPassword)).thenReturn(newEncodedPassword);
+        when(userRepository.updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        )).thenReturn(0);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, newPassword))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Password was changed by another request");
+
+        verify(userRepository).updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        );
     }
 
     @Test
@@ -165,6 +194,9 @@ class UserServiceTest {
 
         assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
         verify(passwordEncoder, never()).encode(anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
     }
 
     @Test
@@ -179,6 +211,9 @@ class UserServiceTest {
 
         assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
         verify(passwordEncoder, never()).encode(anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
     }
 
     @Test
@@ -190,6 +225,9 @@ class UserServiceTest {
                 .hasMessage("User not found");
 
         verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
     }
 
     private DataIntegrityViolationException stubSaveFailure(SQLException cause) {
