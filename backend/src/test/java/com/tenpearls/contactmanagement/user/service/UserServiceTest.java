@@ -10,12 +10,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
+import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 import com.tenpearls.contactmanagement.user.service.UserService;
 
 import java.sql.SQLException;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -132,6 +135,61 @@ class UserServiceTest {
                 .hasMessage("Enter either an email or a phone number");
 
         verify(userRepository, never()).existsByLoginIdentifier(anyString());
+    }
+
+    @Test
+    void changesPasswordWhenCurrentPasswordMatches() {
+        String newPassword = "newPassword123";
+        String newEncodedPassword = "new-encoded-password";
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.matches(newPassword, ENCODED_PASSWORD)).thenReturn(false);
+        when(passwordEncoder.encode(newPassword)).thenReturn(newEncodedPassword);
+
+        userService.changePassword(EMAIL, PASSWORD, newPassword);
+
+        assertThat(user.getPasswordHash()).isEqualTo(newEncodedPassword);
+        verify(passwordEncoder).encode(newPassword);
+    }
+
+    @Test
+    void changePasswordRejectsIncorrectCurrentPassword() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-password", ENCODED_PASSWORD)).thenReturn(false);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, "wrong-password", "newPassword123"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Current password is incorrect");
+
+        assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
+        verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    @Test
+    void changePasswordRejectsReusingCurrentPassword() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, PASSWORD))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("New password must be different from the current password");
+
+        assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
+        verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    @Test
+    void changePasswordRejectsMissingUser() {
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, "newPassword123"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
+
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
     }
 
     private DataIntegrityViolationException stubSaveFailure(SQLException cause) {

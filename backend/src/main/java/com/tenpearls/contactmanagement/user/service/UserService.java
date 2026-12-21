@@ -109,6 +109,23 @@ public class UserService implements UserDetailsService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
+    @Transactional
+    public void changePassword(String loginIdentifier, String currentPassword, String newPassword) {
+        User user = userRepository.findByLoginIdentifier(loginIdentifier)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new BadRequestException("Current password is incorrect");
+        }
+
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new BadRequestException("New password must be different from the current password");
+        }
+
+        user.updatePasswordHash(passwordEncoder.encode(newPassword));
+        log.info("Changed password for user {}", user.getId());
+    }
+
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String loginIdentifier) throws UsernameNotFoundException {

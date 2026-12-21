@@ -30,7 +30,7 @@ sh ./gradlew bootRun
 sh ./gradlew test
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
 Signup accepts either an `email` or a `phone` value, but not both. Login accepts either one in the `identifier` field:
 
@@ -42,6 +42,19 @@ Signup accepts either an `email` or a `phone` value, but not both. Login accepts
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
+
+### Change password
+
+`PUT /api/users/me/password` changes the authenticated user's password:
+
+```json
+{
+  "currentPassword": "password123",
+  "newPassword": "newPassword123"
+}
+```
+
+The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. Already issued tokens remain valid until they expire.
 
 ### Contacts
 
