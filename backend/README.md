@@ -32,7 +32,7 @@ sh ./gradlew test
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
-Signup accepts either an `email` or a `phone` value, but not both. Login accepts either one in the `identifier` field:
+Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
 
 ```json
 {
@@ -116,4 +116,7 @@ This backend stores contacts and supports phone-only accounts. If you roll back 
 - have no contact endpoints, so stored contacts cannot be read or written.
 
 Retain a phone-capable login path and a contact-capable backend, or restore a compatible version against the preserved database. Do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.
+### Rollback and compatibility
+
+New signups require email, so phone-only rows can only be pre-existing legacy accounts. A build that only accepts email cannot sign in those legacy accounts. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. Phone login normalizes separators when matching legacy rows. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
 

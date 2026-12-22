@@ -3,6 +3,7 @@ package com.tenpearls.contactmanagement.user.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -15,19 +16,20 @@ import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
+import com.tenpearls.contactmanagement.security.UserPrincipal;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 public class UserService implements UserDetailsService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
     private static final String EMAIL_ALREADY_REGISTERED = "Email is already registered";
-    private static final String PHONE_ALREADY_REGISTERED = "Phone number is already registered";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -38,12 +40,14 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User create(String firstName, String lastName, String email, String phone, String rawPassword) {
-        String loginIdentifier = resolveLoginIdentifier(email, phone);
-        boolean emailLogin = LoginIdentifiers.isEmail(loginIdentifier);
+    public User create(String firstName, String lastName, String email, String rawPassword) {
+        String loginIdentifier = LoginIdentifiers.normalizeEmail(email);
+        if (loginIdentifier == null) {
+            throw new BadRequestException("Email is required");
+        }
 
-        if (userRepository.existsByLoginIdentifier(loginIdentifier)) {
-            throw new DuplicateResourceException(duplicateMessage(emailLogin));
+        if (userRepository.existsByLoginIdentifierIgnoreCase(loginIdentifier)) {
+            throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
         }
 
         User user = new User(
@@ -59,27 +63,10 @@ public class UserService implements UserDetailsService {
             return saved;
         } catch (DataIntegrityViolationException ex) {
             if (isLoginIdentifierUniqueViolation(ex)) {
-                throw new DuplicateResourceException(duplicateMessage(emailLogin));
+                throw new DuplicateResourceException(EMAIL_ALREADY_REGISTERED);
             }
             throw ex;
         }
-    }
-
-    private String resolveLoginIdentifier(String email, String phone) {
-        String normalizedEmail = LoginIdentifiers.normalizeEmail(email);
-        String normalizedPhone = LoginIdentifiers.normalizePhone(phone);
-        boolean hasEmail = normalizedEmail != null;
-        boolean hasPhone = normalizedPhone != null;
-
-        if (hasEmail == hasPhone) {
-            throw new BadRequestException("Enter either an email or a phone number");
-        }
-
-        return hasEmail ? normalizedEmail : normalizedPhone;
-    }
-
-    private String duplicateMessage(boolean emailLogin) {
-        return emailLogin ? EMAIL_ALREADY_REGISTERED : PHONE_ALREADY_REGISTERED;
     }
 
     private boolean isLoginIdentifierUniqueViolation(DataIntegrityViolationException ex) {
@@ -107,7 +94,7 @@ public class UserService implements UserDetailsService {
 
     @Transactional(readOnly = true)
     public User getByLoginIdentifier(String loginIdentifier) {
-        return userRepository.findByLoginIdentifier(loginIdentifier)
+        return findUserByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
@@ -142,13 +129,43 @@ public class UserService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String loginIdentifier) throws UsernameNotFoundException {
-        User user = userRepository.findByLoginIdentifier(loginIdentifier)
+        User user = findUserByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
-        return org.springframework.security.core.userdetails.User
-                .withUsername(user.getLoginIdentifier())
-                .password(user.getPasswordHash())
-                .authorities("ROLE_USER")
-                .build();
+        return new UserPrincipal(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserDetails loadUserByTokenSubject(String tokenSubject) {
+        if (tokenSubject == null || tokenSubject.isEmpty()) {
+            throw new UsernameNotFoundException("User not found");
+        }
+
+        User user = userRepository.findByLoginIdentifier(tokenSubject)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+
+        return new UserPrincipal(user);
+    }
+
+    private Optional<User> findUserByLoginIdentifier(String loginIdentifier) {
+        String normalizedIdentifier = LoginIdentifiers.normalize(loginIdentifier);
+        if (normalizedIdentifier == null) {
+            return Optional.empty();
+        }
+
+        List<User> matches;
+        if (LoginIdentifiers.isEmail(normalizedIdentifier)) {
+            matches = userRepository.findTop2ByLoginIdentifierIgnoreCase(normalizedIdentifier);
+        } else {
+            matches = userRepository.findPhoneAccountsByNormalizedNumber(
+                    normalizedIdentifier,
+                    PageRequest.of(0, 2)
+            );
+        }
+
+        if (matches.size() > 1) {
+            throw new UsernameNotFoundException("Multiple accounts match login identifier");
+        }
+        return matches.stream().findFirst();
     }
 }
