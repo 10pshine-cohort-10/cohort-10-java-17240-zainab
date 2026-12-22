@@ -1,7 +1,10 @@
 package com.tenpearls.contactmanagement.auth.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -9,14 +12,15 @@ import com.tenpearls.contactmanagement.auth.dto.AuthResponse;
 import com.tenpearls.contactmanagement.auth.dto.LoginRequest;
 import com.tenpearls.contactmanagement.auth.dto.SignupRequest;
 import com.tenpearls.contactmanagement.security.JwtService;
+import com.tenpearls.contactmanagement.security.UserPrincipal;
 import com.tenpearls.contactmanagement.user.dto.UserResponse;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.service.UserService;
 
-import java.util.Locale;
-
 @Service
 public class AuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final AuthenticationManager authenticationManager;
     private final UserService userService;
@@ -35,7 +39,7 @@ public class AuthService {
         User user = userService.create(
                 request.firstName(),
                 request.lastName(),
-                normalizeEmail(request.email()),
+                request.email(),
                 request.password()
         );
 
@@ -43,20 +47,18 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
-        String email = normalizeEmail(request.email());
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(email, request.password())
+        Authentication authentication = authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(request.identifier(), request.password())
         );
 
-        return createAuthResponse(userService.getByEmail(email));
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        User user = principal.getUser();
+        log.info("User {} logged in", user.getId());
+        return createAuthResponse(user);
     }
 
     private AuthResponse createAuthResponse(User user) {
-        String token = jwtService.generateToken(user.getEmail());
+        String token = jwtService.generateToken(user.getLoginIdentifier());
         return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), UserResponse.from(user));
-    }
-
-    private String normalizeEmail(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

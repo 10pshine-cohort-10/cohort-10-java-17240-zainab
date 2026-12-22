@@ -1,12 +1,11 @@
 package com.tenpearls.contactmanagement.auth.dto;
 
+import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
 import com.tenpearls.contactmanagement.common.validation.MaxUtf8Bytes;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
-import java.util.Locale;
 
 public record SignupRequest(
         @NotBlank(message = "First name is required")
@@ -29,6 +28,6 @@ public record SignupRequest(
 ) {
 
     public SignupRequest {
-        email = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+        email = LoginIdentifiers.normalizeEmail(email);
     }
 }
