@@ -18,9 +18,13 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+
+import com.tenpearls.contactmanagement.user.service.UserService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -31,7 +35,7 @@ class JwtAuthenticationFilterTest {
     private JwtService jwtService;
 
     @Mock
-    private UserDetailsService userDetailsService;
+    private UserService userService;
 
     @Mock
     private FilterChain filterChain;
@@ -42,7 +46,7 @@ class JwtAuthenticationFilterTest {
     @BeforeEach
     void setUp() {
         objectMapper = Jackson2ObjectMapperBuilder.json().build();
-        filter = new JwtAuthenticationFilter(jwtService, userDetailsService, objectMapper);
+        filter = new JwtAuthenticationFilter(jwtService, userService, objectMapper);
         SecurityContextHolder.clearContext();
     }
 
@@ -60,7 +64,7 @@ class JwtAuthenticationFilterTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         when(jwtService.extractUsername("token")).thenReturn("jane@example.com");
-        when(userDetailsService.loadUserByUsername("jane@example.com"))
+        when(userService.loadUserByTokenSubject("jane@example.com"))
                 .thenThrow(new DataAccessResourceFailureException("database unavailable"));
 
         filter.doFilter(request, response, filterChain);
@@ -73,5 +77,31 @@ class JwtAuthenticationFilterTest {
         assertThat(body.path("message").asText()).isEqualTo("Something went wrong");
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verifyNoInteractions(filterChain);
+    }
+
+    @Test
+    void passesExactTokenSubjectToLookup() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("GET");
+        request.setRequestURI("/api/users/me");
+        request.addHeader("Authorization", "Bearer token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String paddedUsername = " \tjane@example.com\t ";
+        UserDetails userDetails = User.withUsername(paddedUsername)
+                .password("hash")
+                .roles("USER")
+                .build();
+
+        when(jwtService.extractUsername("token")).thenReturn(paddedUsername);
+        when(userService.loadUserByTokenSubject(paddedUsername)).thenReturn(userDetails);
+        when(jwtService.isTokenValid("token", userDetails)).thenReturn(true);
+
+        filter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
+                .isEqualTo(paddedUsername);
+        verify(userService).loadUserByTokenSubject(paddedUsername);
+        verify(filterChain).doFilter(request, response);
     }
 }

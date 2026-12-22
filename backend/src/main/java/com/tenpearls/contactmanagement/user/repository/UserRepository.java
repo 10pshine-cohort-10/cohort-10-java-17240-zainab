@@ -1,14 +1,29 @@
 package com.tenpearls.contactmanagement.user.repository;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.tenpearls.contactmanagement.user.entity.User;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByLoginIdentifier(String loginIdentifier);
 
-    boolean existsByLoginIdentifier(String loginIdentifier);
+    List<User> findTop2ByLoginIdentifierIgnoreCase(String loginIdentifier);
+
+    boolean existsByLoginIdentifierIgnoreCase(String loginIdentifier);
+
+    @Query("""
+            select u from User u
+            where replace(replace(replace(replace(replace(replace(
+                  u.loginIdentifier, ' ', ''), '\t', ''), '(', ''), ')', ''), '.', ''), '-', '')
+                  = :normalizedPhone
+            """)
+    List<User> findPhoneAccountsByNormalizedNumber(@Param("normalizedPhone") String normalizedPhone,
+                                                   Pageable pageable);
 }

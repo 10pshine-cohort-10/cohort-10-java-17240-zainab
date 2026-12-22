@@ -2,23 +2,32 @@ package com.tenpearls.contactmanagement.user.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
+import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
+import com.tenpearls.contactmanagement.security.UserPrincipal;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
-import com.tenpearls.contactmanagement.user.service.UserService;
 
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -27,7 +36,6 @@ import static org.mockito.Mockito.when;
 class UserServiceTest {
 
     private static final String EMAIL = "jane@example.com";
-    private static final String PHONE = "+15551234567";
     private static final String PASSWORD = "password123";
     private static final String ENCODED_PASSWORD = "encoded-password";
 
@@ -42,22 +50,11 @@ class UserServiceTest {
 
     @Test
     void sequentialDuplicateEmailUsesSameMessage() {
-        when(userRepository.existsByLoginIdentifier(EMAIL)).thenReturn(true);
+        when(userRepository.existsByLoginIdentifierIgnoreCase(EMAIL)).thenReturn(true);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
-
-        verify(userRepository, never()).saveAndFlush(any(User.class));
-    }
-
-    @Test
-    void sequentialDuplicatePhoneUsesSameMessage() {
-        when(userRepository.existsByLoginIdentifier(PHONE)).thenReturn(true);
-
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PHONE, PASSWORD))
-                .isInstanceOf(DuplicateResourceException.class)
-                .hasMessage("Phone number is already registered");
 
         verify(userRepository, never()).saveAndFlush(any(User.class));
     }
@@ -72,7 +69,7 @@ class UserServiceTest {
         );
         stubSaveFailure(cause);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
     }
@@ -87,7 +84,7 @@ class UserServiceTest {
         );
         stubSaveFailure(cause);
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Email is already registered");
     }
@@ -100,7 +97,7 @@ class UserServiceTest {
                 2627
         ));
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isSameAs(exception);
     }
 
@@ -112,30 +109,118 @@ class UserServiceTest {
                 515
         ));
 
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, null, PASSWORD))
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PASSWORD))
                 .isSameAs(exception);
     }
 
     @Test
-    void rejectsBothEmailAndPhone() {
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", EMAIL, PHONE, PASSWORD))
-                .isInstanceOf(BadRequestException.class)
-                .hasMessage("Enter either an email or a phone number");
+    void lookupMatchesLegacyUnnormalizedPhoneAccount() {
+        User legacyUser = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15551234567"), any(Pageable.class)))
+                .thenReturn(List.of(legacyUser));
 
-        verify(userRepository, never()).existsByLoginIdentifier(anyString());
+        UserDetails details = userService.loadUserByUsername("+15551234567");
+
+        assertThat(details).isInstanceOf(UserPrincipal.class);
+        UserPrincipal principal = (UserPrincipal) details;
+        assertThat(principal.getUser()).isSameAs(legacyUser);
+        assertThat(principal.getUsername()).isEqualTo("+1 (555) 123-4567");
+        assertThat(legacyUser.getPhone()).isEqualTo("+15551234567");
     }
 
     @Test
-    void rejectsMissingEmailAndPhone() {
-        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, null, PASSWORD))
-                .isInstanceOf(BadRequestException.class)
-                .hasMessage("Enter either an email or a phone number");
+    void lookupMatchesLegacyEmailIgnoringCase() {
+        User legacyUser = new User("Jane", "Doe", "Jane@Example.COM", ENCODED_PASSWORD);
+        when(userRepository.findTop2ByLoginIdentifierIgnoreCase(EMAIL))
+                .thenReturn(List.of(legacyUser));
 
-        verify(userRepository, never()).existsByLoginIdentifier(anyString());
+        User found = userService.getByLoginIdentifier("JANE@EXAMPLE.COM");
+
+        assertThat(found).isSameAs(legacyUser);
+    }
+
+    @Test
+    void rejectsAmbiguousPhoneMatch() {
+        User first = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        User second = new User("John", "Doe", "+1-555-123-4567", ENCODED_PASSWORD);
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15551234567"), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+
+        assertThatThrownBy(() -> userService.loadUserByUsername("+15551234567"))
+                .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    @Test
+    void tokenSubjectUsesExactMatchBeforeNormalizedLookup() {
+        User exactUser = new User("Jane", "Doe", "+1 (555) 123-4567", ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier("+1 (555) 123-4567"))
+                .thenReturn(Optional.of(exactUser));
+
+        UserDetails details = userService.loadUserByTokenSubject("+1 (555) 123-4567");
+
+        assertThat(details).isInstanceOf(UserPrincipal.class);
+        assertThat(((UserPrincipal) details).getUser()).isSameAs(exactUser);
+        verify(userRepository, never())
+                .findPhoneAccountsByNormalizedNumber(anyString(), any(Pageable.class));
+    }
+
+    @Test
+    void tokenSubjectMatchesPaddedStoredIdentifierExactly() {
+        User paddedUser = new User("Jane", "Doe", " +1 (555) 123-4567 ", ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(" +1 (555) 123-4567 "))
+                .thenReturn(Optional.of(paddedUser));
+
+        UserDetails details = userService.loadUserByTokenSubject(" +1 (555) 123-4567 ");
+
+        assertThat(details).isInstanceOf(UserPrincipal.class);
+        assertThat(((UserPrincipal) details).getUser()).isSameAs(paddedUser);
+    }
+
+    @Test
+    void tokenSubjectRejectsWhenExactMatchIsMissing() {
+        when(userRepository.findByLoginIdentifier("+15551234567")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.loadUserByTokenSubject("+15551234567"))
+                .isInstanceOf(UsernameNotFoundException.class);
+        verify(userRepository, never())
+                .findPhoneAccountsByNormalizedNumber(anyString(), any(Pageable.class));
+    }
+
+    @Test
+    void lookupMissUsesBoundedPhoneQuery() {
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15550000000"), any(Pageable.class)))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> userService.getByLoginIdentifier("+1 (555) 000-0000"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(userRepository).findPhoneAccountsByNormalizedNumber(eq("+15550000000"), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(2);
+        assertThat(pageable.getValue().getOffset()).isZero();
+        verify(userRepository, never()).findAll();
+    }
+
+    @Test
+    void rejectsMissingEmail() {
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PASSWORD))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Email is required");
+
+        verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
+    }
+
+    @Test
+    void rejectsBlankEmail() {
+        assertThatThrownBy(() -> userService.create("Jane", "Doe", "   ", PASSWORD))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Email is required");
+
+        verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
     }
 
     private DataIntegrityViolationException stubSaveFailure(SQLException cause) {
-        when(userRepository.existsByLoginIdentifier(EMAIL)).thenReturn(false);
+        when(userRepository.existsByLoginIdentifierIgnoreCase(EMAIL)).thenReturn(false);
         when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
 
         DataIntegrityViolationException exception =
