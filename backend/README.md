@@ -1,3 +1,4 @@
+```markdown
 ## Backend
 
 Spring Boot API on Java 17. It runs on `http://localhost:8080` and connects to SQL Server. Tests use an in-memory H2 database, so they do not need a running SQL Server.
@@ -28,6 +29,7 @@ Run these commands from this `backend/` directory:
 # macOS/Linux
 sh ./gradlew bootRun
 sh ./gradlew test
+
 ```
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
@@ -39,11 +41,75 @@ Signup requires an `email`. Login accepts an email address or phone number in th
   "identifier": "jane@example.com",
   "password": "password123"
 }
+
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
 
+### Contacts
+
+All contact endpoints require an `Authorization: Bearer <token>` header. Contacts are scoped to the authenticated user.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/api/contacts` | Create a contact |
+| `GET` | `/api/contacts` | List contacts with pagination and filters |
+| `GET` | `/api/contacts/{id}` | Get a contact profile |
+| `PUT` | `/api/contacts/{id}` | Update a contact |
+| `DELETE` | `/api/contacts/{id}` | Delete a contact |
+
+List query parameters:
+
+* `page` — default `0`
+* `size` — default `20`, maximum `100`
+* `search` — matches first or last name
+* `firstName`
+* `lastName`
+* `sortBy` — `firstName`, `lastName`, `title`, `createdAt`, or `updatedAt`
+* `sortDir` — `asc` or `desc`
+
+Example create/update request:
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "title": "Engineering Manager",
+  "emails": [
+    {
+      "label": "work",
+      "email": "jane.doe@example.com"
+    }
+  ],
+  "phones": [
+    {
+      "label": "mobile",
+      "phone": "+1 (555) 123-4567"
+    }
+  ],
+  "version": 0
+}
+
+```
+
+`version` is ignored on create and required on update. Send the `version` returned by the latest contact response; a stale version returns `409 Conflict` and leaves the contact unchanged.
+
+Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
+
+Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
+
 ### Rollback and compatibility
 
-New signups require email, so phone-only rows can only be pre-existing legacy accounts. A build that only accepts email cannot sign in those legacy accounts. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. Phone login normalizes separators when matching legacy rows. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
+This backend stores contacts and supports phone-only accounts, while new signups require an email (so phone-only rows can only be pre-existing legacy accounts). Phone login normalizes separators when matching legacy rows.
 
+If you roll back to a build that predates these features, keep the existing database (rows and signing key) and expect the older build to:
+
+* reject phone-only sign-in because it requires an email (legacy phone-only accounts cannot sign in with an email-only build);
+* reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
+* have no contact endpoints, so stored contacts cannot be read or written.
+
+A binary rollback alone does not immediately revoke sessions, as already-issued tokens may keep working until they expire. Retain a phone-capable login path and a contact-capable backend—or restore a compatible version against the preserved database—and do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.
+
+```
+
+```
