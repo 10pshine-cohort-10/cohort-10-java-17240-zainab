@@ -30,7 +30,7 @@ sh ./gradlew bootRun
 sh ./gradlew test
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
 Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
 
@@ -43,6 +43,79 @@ Signup requires an `email`. Login accepts an email address or phone number in th
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
 
+### Change password
+
+`PUT /api/users/me/password` changes the authenticated user's password:
+
+```json
+{
+  "currentPassword": "password123",
+  "newPassword": "newPassword123"
+}
+```
+
+The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password first, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
+
+### Contacts
+
+All contact endpoints require an `Authorization: Bearer <token>` header. Contacts are scoped to the authenticated user.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/api/contacts` | Create a contact |
+| `GET` | `/api/contacts` | List contacts with pagination and filters |
+| `GET` | `/api/contacts/{id}` | Get a contact profile |
+| `PUT` | `/api/contacts/{id}` | Update a contact |
+| `DELETE` | `/api/contacts/{id}` | Delete a contact |
+
+List query parameters:
+
+- `page` — default `0`
+- `size` — default `20`, maximum `100`
+- `search` — matches first or last name
+- `firstName`
+- `lastName`
+- `sortBy` — `firstName`, `lastName`, `title`, `createdAt`, or `updatedAt`
+- `sortDir` — `asc` or `desc`
+
+Example create/update request:
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "title": "Engineering Manager",
+  "emails": [
+    {
+      "label": "work",
+      "email": "jane.doe@example.com"
+    }
+  ],
+  "phones": [
+    {
+      "label": "mobile",
+      "phone": "+1 (555) 123-4567"
+    }
+  ],
+  "version": 0
+}
+```
+
+`version` is ignored on create and required on update. Send the `version` returned by the latest contact response; a stale version returns `409 Conflict` and leaves the contact unchanged.
+
+Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
+
+Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
+
+### Rollback and compatibility
+
+This backend stores contacts and supports phone-only accounts. If you roll back to a build that predates those features, keep the existing database and signing key, and expect the older build to:
+
+- reject phone-only sign-in because it requires an email;
+- reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
+- have no contact endpoints, so stored contacts cannot be read or written.
+
+Retain a phone-capable login path and a contact-capable backend, or restore a compatible version against the preserved database. Do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.
 ### Rollback and compatibility
 
 New signups require email, so phone-only rows can only be pre-existing legacy accounts. A build that only accepts email cannot sign in those legacy accounts. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. Phone login normalizes separators when matching legacy rows. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
