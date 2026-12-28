@@ -50,4 +50,8 @@ public abstract class AuditableEntity {
     public String getUpdatedBy() {
         return updatedBy;
     }
+
+    protected void touch() {
+        this.updatedAt = Instant.now();
+    }
 }
