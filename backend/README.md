@@ -107,6 +107,32 @@ Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns 
 
 Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
 
+### SonarQube
+
+The backend uses the SonarQube Gradle plugin with JaCoCo for test coverage. The plugin is pinned to version 7.5 so the scanner supports Java 17.
+
+Start a local SonarQube Community Build at `http://localhost:9000`, or point `SONAR_HOST_URL` at another server. Create a project with the key `contact-management-backend` (or override it with `SONAR_PROJECT_KEY`) and generate a user token. The token and server-side rules/quality gate are managed in SonarQube, not in this repository.
+
+Set the token in an environment variable. Never commit it.
+
+```powershell
+$env:SONAR_HOST_URL = "http://localhost:9000"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
+
+`SONAR_HOST_URL` defaults to `http://localhost:9000`. The `sonar` task runs the tests, generates the JaCoCo XML and HTML reports under `build/reports/jacoco/test/`, and sends the analysis to SonarQube. Open the SonarQube dashboard to review issues and the quality gate.
+
+For SonarQube Cloud, also set the organization and a unique project key:
+
+```powershell
+$env:SONAR_HOST_URL = "https://sonarcloud.io"
+$env:SONAR_ORGANIZATION = "<organization-key>"
+$env:SONAR_PROJECT_KEY = "<unique-project-key>"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
+
 ### Rollback and compatibility
 
 This backend stores contacts and supports phone-only accounts. If you roll back to a build that predates those features, keep the existing database and signing key, and expect the older build to:
