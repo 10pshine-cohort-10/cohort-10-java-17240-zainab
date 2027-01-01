@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.common.exception.ConflictException;
@@ -309,6 +310,29 @@ class UserServiceTest {
         verify(userRepository, never()).updatePasswordHashIfCurrent(
                 any(), anyString(), anyString(), any(Instant.class), anyString()
         );
+    }
+
+    @Test
+    void logoutIncrementsTokenVersionWithAtomicUpdate() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        ReflectionTestUtils.setField(user, "id", 7L);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+
+        userService.logout(EMAIL);
+
+        verify(userRepository).incrementTokenVersion(eq(7L), any(Instant.class), eq(EMAIL));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void logoutRejectsMissingUser() {
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.logout(EMAIL))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
+
+        verify(userRepository, never()).incrementTokenVersion(any(), any(), any());
     }
 
     @Test

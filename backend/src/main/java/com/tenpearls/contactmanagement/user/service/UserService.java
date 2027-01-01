@@ -185,8 +185,7 @@ public class UserService implements UserDetailsService {
     public void logout(String loginIdentifier) {
         User user = userRepository.findByLoginIdentifier(loginIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        user.incrementTokenVersion();
-        userRepository.saveAndFlush(user);
+        userRepository.incrementTokenVersion(user.getId(), Instant.now(), loginIdentifier);
         log.info("Logged out user {}", user.getId());
     }
 

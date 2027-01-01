@@ -101,6 +101,41 @@ class UserRepositoryTest {
     }
 
     @Test
+    void incrementTokenVersionUpdatesVersionAndAuditFields() {
+        User user = userRepository.saveAndFlush(
+                new User("Jane", "Doe", "jane@example.com", "hash")
+        );
+        Instant updatedAt = Instant.parse("2030-01-01T00:00:00Z");
+
+        int updated = userRepository.incrementTokenVersion(user.getId(), updatedAt, "jane@example.com");
+
+        assertThat(updated).isEqualTo(1);
+        User saved = userRepository.findById(user.getId()).orElseThrow();
+        assertThat(saved.getTokenVersion()).isEqualTo(1);
+        assertThat(saved.getUpdatedAt()).isEqualTo(updatedAt);
+        assertThat(saved.getUpdatedBy()).isEqualTo("jane@example.com");
+    }
+
+    @Test
+    void incrementTokenVersionDoesNotOverwriteNewerVersion() {
+        User user = userRepository.saveAndFlush(
+                new User("Jane", "Doe", "jane@example.com", "hash")
+        );
+        Long userId = user.getId();
+        Instant firstUpdate = Instant.parse("2030-01-01T00:00:00Z");
+        Instant secondUpdate = Instant.parse("2030-01-01T00:00:01Z");
+
+        assertThat(userRepository.incrementTokenVersion(userId, firstUpdate, "jane@example.com"))
+                .isEqualTo(1);
+        assertThat(userRepository.incrementTokenVersion(userId, secondUpdate, "jane@example.com"))
+                .isEqualTo(1);
+
+        User saved = userRepository.findById(userId).orElseThrow();
+        assertThat(saved.getTokenVersion()).isEqualTo(2);
+        assertThat(saved.getUpdatedAt()).isEqualTo(secondUpdate);
+    }
+
+    @Test
     void conditionalPasswordUpdateRejectsStaleHash() {
         User user = userRepository.saveAndFlush(
                 new User("Jane", "Doe", "jane@example.com", "old-hash")

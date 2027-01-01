@@ -45,4 +45,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
                                     @Param("newPasswordHash") String newPasswordHash,
                                     @Param("updatedAt") Instant updatedAt,
                                     @Param("updatedBy") String updatedBy);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update User u
+            set u.tokenVersion = coalesce(u.tokenVersion, 0) + 1,
+                u.updatedAt = :updatedAt,
+                u.updatedBy = :updatedBy
+            where u.id = :userId
+            """)
+    int incrementTokenVersion(@Param("userId") Long userId,
+                              @Param("updatedAt") Instant updatedAt,
+                              @Param("updatedBy") String updatedBy);
 }
