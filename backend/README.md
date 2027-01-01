@@ -1,3 +1,4 @@
+```markdown
 ## Backend
 
 Spring Boot API on Java 17. It runs on `http://localhost:8080` and connects to SQL Server. Tests use an in-memory H2 database, so they do not need a running SQL Server.
@@ -28,6 +29,7 @@ Run these commands from this `backend/` directory:
 # macOS/Linux
 sh ./gradlew bootRun
 sh ./gradlew test
+
 ```
 
 Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
@@ -39,22 +41,10 @@ Signup requires an `email`. Login accepts an email address or phone number in th
   "identifier": "jane@example.com",
   "password": "password123"
 }
+
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
-
-### Change password
-
-`PUT /api/users/me/password` changes the authenticated user's password:
-
-```json
-{
-  "currentPassword": "password123",
-  "newPassword": "newPassword123"
-}
-```
-
-The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password first, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
 
 ### Contacts
 
@@ -70,13 +60,13 @@ All contact endpoints require an `Authorization: Bearer <token>` header. Contact
 
 List query parameters:
 
-- `page` — default `0`
-- `size` — default `20`, maximum `100`
-- `search` — matches first or last name
-- `firstName`
-- `lastName`
-- `sortBy` — `firstName`, `lastName`, `title`, `createdAt`, or `updatedAt`
-- `sortDir` — `asc` or `desc`
+* `page` — default `0`
+* `size` — default `20`, maximum `100`
+* `search` — matches first or last name
+* `firstName`
+* `lastName`
+* `sortBy` — `firstName`, `lastName`, `title`, `createdAt`, or `updatedAt`
+* `sortDir` — `asc` or `desc`
 
 Example create/update request:
 
@@ -99,6 +89,7 @@ Example create/update request:
   ],
   "version": 0
 }
+
 ```
 
 `version` is ignored on create and required on update. Send the `version` returned by the latest contact response; a stale version returns `409 Conflict` and leaves the contact unchanged.
@@ -109,14 +100,16 @@ Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary 
 
 ### Rollback and compatibility
 
-This backend stores contacts and supports phone-only accounts. If you roll back to a build that predates those features, keep the existing database and signing key, and expect the older build to:
+This backend stores contacts and supports phone-only accounts, while new signups require an email (so phone-only rows can only be pre-existing legacy accounts). Phone login normalizes separators when matching legacy rows.
 
-- reject phone-only sign-in because it requires an email;
-- reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
-- have no contact endpoints, so stored contacts cannot be read or written.
+If you roll back to a build that predates these features, keep the existing database (rows and signing key) and expect the older build to:
 
-Retain a phone-capable login path and a contact-capable backend, or restore a compatible version against the preserved database. Do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.
-### Rollback and compatibility
+* reject phone-only sign-in because it requires an email (legacy phone-only accounts cannot sign in with an email-only build);
+* reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
+* have no contact endpoints, so stored contacts cannot be read or written.
 
-New signups require email, so phone-only rows can only be pre-existing legacy accounts. A build that only accepts email cannot sign in those legacy accounts. If you roll back after such an account exists, keep the database row and signing key, and route those users to a phone-capable backend or restore a compatible version. Phone login normalizes separators when matching legacy rows. A binary rollback alone does not restore login; an already-issued token may keep working until it expires.
+A binary rollback alone does not immediately revoke sessions, as already-issued tokens may keep working until they expire. Retain a phone-capable login path and a contact-capable backend—or restore a compatible version against the preserved database—and do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.
 
+```
+
+```
