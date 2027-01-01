@@ -42,7 +42,9 @@ public class JwtService {
     public boolean isTokenValid(String token, UserDetails userDetails) {
         Claims claims = parseClaims(token);
         Date expirationDate = claims.getExpiration();
-        return userDetails.getUsername().equals(claims.getSubject())
+        String subject = claims.getSubject();
+        return subject != null
+                && userDetails.getUsername().equals(subject)
                 && expirationDate != null
                 && expirationDate.after(new Date());
     }

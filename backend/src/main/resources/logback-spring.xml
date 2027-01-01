@@ -3,9 +3,20 @@
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
-    <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-    </root>
+    <if condition='isDefined("LOG_FILE")'>
+        <then>
+            <include resource="org/springframework/boot/logging/logback/file-appender.xml"/>
+            <root level="INFO">
+                <appender-ref ref="CONSOLE"/>
+                <appender-ref ref="FILE"/>
+            </root>
+        </then>
+        <else>
+            <root level="INFO">
+                <appender-ref ref="CONSOLE"/>
+            </root>
+        </else>
+    </if>
 
     <logger name="com.tenpearls.contactmanagement" level="${APP_LOG_LEVEL:-INFO}"/>
 </configuration>

@@ -7,7 +7,7 @@ public final class LoginIdentifiers {
 
     public static final String PHONE_PATTERN = "^\\+?[0-9]{7,15}$";
 
-    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[\\s().-]");
+    private static final Pattern PHONE_SEPARATORS = Pattern.compile("[\\t ().-]");
 
     private LoginIdentifiers() {
     }
@@ -26,7 +26,7 @@ public final class LoginIdentifiers {
             return null;
         }
 
-        String normalized = PHONE_SEPARATORS.matcher(phone).replaceAll("").trim();
+        String normalized = PHONE_SEPARATORS.matcher(phone).replaceAll("");
         return normalized.isEmpty() ? null : normalized;
     }
 

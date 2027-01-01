@@ -74,7 +74,9 @@ public class User extends AuditableEntity {
     }
 
     public String getPhone() {
-        return LoginIdentifiers.isEmail(loginIdentifier) ? null : loginIdentifier;
+        return LoginIdentifiers.isEmail(loginIdentifier)
+                ? null
+                : LoginIdentifiers.normalizePhone(loginIdentifier);
     }
 
     public String getPasswordHash() {
