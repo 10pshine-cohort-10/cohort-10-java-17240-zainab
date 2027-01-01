@@ -34,17 +34,21 @@ class AuthServiceTest {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private EmailService emailService;
+
     @InjectMocks
     private AuthService authService;
 
     @Test
     void loginBuildsTokenFromAuthenticatedPrincipalWithoutSecondLookup() {
         User user = new User("Jane", "Doe", "Jane@Example.COM", "hash");
+        user.incrementTokenVersion();
         UserPrincipal principal = new UserPrincipal(user);
         Authentication authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
-        when(jwtService.generateToken("Jane@Example.COM")).thenReturn("jwt-token");
+        when(jwtService.generateToken("Jane@Example.COM", 1)).thenReturn("jwt-token");
         when(jwtService.getExpirationSeconds()).thenReturn(3600L);
 
         AuthResponse response = authService.login(new LoginRequest("jane@example.com", "password123"));
@@ -53,7 +57,7 @@ class AuthServiceTest {
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresInSeconds()).isEqualTo(3600L);
         assertThat(response.user().email()).isEqualTo("Jane@Example.COM");
-        verify(jwtService).generateToken("Jane@Example.COM");
+        verify(jwtService).generateToken("Jane@Example.COM", 1);
         verifyNoInteractions(userService);
     }
 
@@ -64,12 +68,12 @@ class AuthServiceTest {
         Authentication authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
-        when(jwtService.generateToken(" jane@example.com ")).thenReturn("jwt-token");
+        when(jwtService.generateToken(" jane@example.com ", 0)).thenReturn("jwt-token");
         when(jwtService.getExpirationSeconds()).thenReturn(3600L);
 
         AuthResponse response = authService.login(new LoginRequest("jane@example.com", "password123"));
 
         assertThat(response.user().email()).isEqualTo(" jane@example.com ");
-        verify(jwtService).generateToken(" jane@example.com ");
+        verify(jwtService).generateToken(" jane@example.com ", 0);
     }
 }

@@ -15,7 +15,14 @@ Set these environment variables before running the app:
 | `JPA_DDL_AUTO` | `update` |
 | `JWT_SECRET` | required; use at least 32 characters |
 | `JWT_EXPIRATION_MINUTES` | `60` |
+| `MAIL_HOST` | `smtp.gmail.com` |
+| `MAIL_PORT` | `587` |
+| `MAIL_USERNAME` | required for email signup and resend; Gmail address sending verification emails |
+| `MAIL_PASSWORD` | required with `MAIL_USERNAME`; Gmail app password |
+| `FRONTEND_URL` | `http://localhost:5173` |
 | `APP_LOG_LEVEL` | `INFO` |
+
+Email signup and resend require mail to be configured. If mail is not configured or sending fails, the request fails and no new account or replacement verification token is committed.
 
 Create the `contact_management` database in SQL Server first, or override `DB_URL` to point at an existing database. Hibernate creates or updates the tables based on `JPA_DDL_AUTO`.
 
@@ -32,9 +39,9 @@ sh ./gradlew test
 
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/logout`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
-Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
+Signup requires either an `email` or a `phone` number (not both). Email accounts must verify their email address before logging in; phone accounts are verified immediately. Login accepts an email address or phone number in the `identifier` field:
 
 ```json
 {
@@ -45,6 +52,23 @@ Signup requires an `email`. Login accepts an email address or phone number in th
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
+
+Email signup sends a verification link to `FRONTEND_URL/verify-email?token=...`. Submit the token to `POST /api/auth/verify-email` (`{ "token": "..." }`). Unverified email accounts receive `403 Forbidden` on login until verified. `POST /api/auth/resend-verification` accepts `{ "email": "..." }`; a failed resend leaves the previous verification link valid.
+
+`POST /api/auth/logout` requires a bearer token and invalidates all existing tokens for that user. Tokens are otherwise valid until expiry.
+
+### Change password
+
+`PUT /api/users/me/password` changes the authenticated user's password:
+
+```json
+{
+  "currentPassword": "password123",
+  "newPassword": "newPassword123"
+}
+```
+
+The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password before this request reads the user, old-password validation fails and returns `400 Bad Request`. If the change happens between the read and the conditional update, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
 
 ### Contacts
 
@@ -98,14 +122,41 @@ Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns 
 
 Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
 
+### SonarQube
+
+The backend uses the SonarQube Gradle plugin with JaCoCo for test coverage. The plugin is pinned to version 7.5 so the scanner supports Java 17.
+
+Start a local SonarQube Community Build at `http://localhost:9000`, or point `SONAR_HOST_URL` at another server. Create a project with the key `contact-management-backend` (or override it with `SONAR_PROJECT_KEY`) and generate a user token. The token and server-side rules/quality gate are managed in SonarQube, not in this repository.
+
+Set the token in an environment variable. Never commit it.
+
+```powershell
+$env:SONAR_HOST_URL = "http://localhost:9000"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
+
+`SONAR_HOST_URL` defaults to `http://localhost:9000`. The `sonar` task runs the tests, generates the JaCoCo XML and HTML reports under `build/reports/jacoco/test/`, and sends the analysis to SonarQube. Open the SonarQube dashboard to review issues and the quality gate.
+
+For SonarQube Cloud, also set the organization and a unique project key:
+
+```powershell
+$env:SONAR_HOST_URL = "https://sonarcloud.io"
+$env:SONAR_ORGANIZATION = "<organization-key>"
+$env:SONAR_PROJECT_KEY = "<unique-project-key>"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
+
 ### Rollback and compatibility
 
-This backend stores contacts and supports phone-only accounts, while new signups require an email (so phone-only rows can only be pre-existing legacy accounts). Phone login normalizes separators when matching legacy rows.
+This backend stores contacts and supports email or phone accounts. Phone login normalizes separators when matching legacy rows.
 
 If you roll back to a build that predates these features, keep the existing database (rows and signing key) and expect the older build to:
 
-* reject phone-only sign-in because it requires an email (legacy phone-only accounts cannot sign in with an email-only build);
+* reject phone-only sign-in because it requires an email;
 * reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
+* reject logout and email-verification endpoints;
 * have no contact endpoints, so stored contacts cannot be read or written.
 
 A binary rollback alone does not immediately revoke sessions, as already-issued tokens may keep working until they expire. Retain a phone-capable login path and a contact-capable backend—or restore a compatible version against the preserved database—and do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.

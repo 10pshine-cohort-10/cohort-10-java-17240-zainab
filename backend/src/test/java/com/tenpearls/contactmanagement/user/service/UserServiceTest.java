@@ -11,8 +11,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.common.exception.ConflictException;
 import com.tenpearls.contactmanagement.common.exception.DuplicateResourceException;
 import com.tenpearls.contactmanagement.common.exception.ResourceNotFoundException;
 import com.tenpearls.contactmanagement.security.UserPrincipal;
@@ -20,6 +22,7 @@ import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -205,7 +208,7 @@ class UserServiceTest {
     void rejectsMissingEmail() {
         assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Email is required");
+                .hasMessage("Email or phone number is required");
 
         verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
     }
@@ -214,9 +217,149 @@ class UserServiceTest {
     void rejectsBlankEmail() {
         assertThatThrownBy(() -> userService.create("Jane", "Doe", "   ", PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Email is required");
+                .hasMessage("Email or phone number is required");
 
         verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
+    }
+
+    @Test
+    void changesPasswordWhenCurrentPasswordMatches() {
+        String newPassword = "newPassword123";
+        String newEncodedPassword = "new-encoded-password";
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.matches(newPassword, ENCODED_PASSWORD)).thenReturn(false);
+        when(passwordEncoder.encode(newPassword)).thenReturn(newEncodedPassword);
+        when(userRepository.updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        )).thenReturn(1);
+
+        userService.changePassword(EMAIL, PASSWORD, newPassword);
+
+        verify(userRepository).updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        );
+    }
+
+    @Test
+    void changePasswordRejectsConcurrentCredentialChange() {
+        String newPassword = "newPassword123";
+        String newEncodedPassword = "new-encoded-password";
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.matches(newPassword, ENCODED_PASSWORD)).thenReturn(false);
+        when(passwordEncoder.encode(newPassword)).thenReturn(newEncodedPassword);
+        when(userRepository.updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        )).thenReturn(0);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, newPassword))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Password was changed by another request");
+
+        verify(userRepository).updatePasswordHashIfCurrent(
+                any(), eq(ENCODED_PASSWORD), eq(newEncodedPassword), any(Instant.class), eq(EMAIL)
+        );
+    }
+
+    @Test
+    void changePasswordRejectsIncorrectCurrentPassword() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-password", ENCODED_PASSWORD)).thenReturn(false);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, "wrong-password", "newPassword123"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Current password is incorrect");
+
+        assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
+        verify(passwordEncoder, never()).encode(anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
+    }
+
+    @Test
+    void changePasswordRejectsReusingCurrentPassword() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, PASSWORD))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("New password must be different from the current password");
+
+        assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
+        verify(passwordEncoder, never()).encode(anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
+    }
+
+    @Test
+    void changePasswordRejectsMissingUser() {
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.changePassword(EMAIL, PASSWORD, "newPassword123"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
+
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(userRepository, never()).updatePasswordHashIfCurrent(
+                any(), anyString(), anyString(), any(Instant.class), anyString()
+        );
+    }
+
+    @Test
+    void logoutIncrementsTokenVersionWithAtomicUpdate() {
+        User user = new User("Jane", "Doe", EMAIL, ENCODED_PASSWORD);
+        ReflectionTestUtils.setField(user, "id", 7L);
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.of(user));
+
+        userService.logout(EMAIL);
+
+        verify(userRepository).incrementTokenVersion(eq(7L), any(Instant.class), eq(EMAIL));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void logoutRejectsMissingUser() {
+        when(userRepository.findByLoginIdentifier(EMAIL)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.logout(EMAIL))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
+
+        verify(userRepository, never()).incrementTokenVersion(any(), any(), any());
+    }
+
+    @Test
+    void createsVerifiedPhoneAccountWithoutVerificationToken() {
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15551234567"), any(Pageable.class)))
+                .thenReturn(List.of());
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User created = userService.create("Jane", "Doe", "+1 (555) 123-4567", PASSWORD);
+
+        assertThat(created.getLoginIdentifier()).isEqualTo("+15551234567");
+        assertThat(created.isEmailVerified()).isTrue();
+        assertThat(created.getVerificationToken()).isNull();
+    }
+
+    @Test
+    void createsUnverifiedEmailAccountWithVerificationToken() {
+        when(userRepository.existsByLoginIdentifierIgnoreCase(EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User created = userService.create("Jane", "Doe", EMAIL, PASSWORD);
+
+        assertThat(created.isEmailVerified()).isFalse();
+        assertThat(created.getVerificationToken()).isNotBlank();
+        assertThat(created.getVerificationTokenExpiresAt()).isAfter(Instant.now());
     }
 
     private DataIntegrityViolationException stubSaveFailure(SQLException cause) {
