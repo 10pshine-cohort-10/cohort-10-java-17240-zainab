@@ -57,7 +57,7 @@ For existing clients, login also accepts `email` or `phone` as aliases for `iden
 }
 ```
 
-The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password first, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
+The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password before this request reads the user, old-password validation fails and returns `400 Bad Request`. If the change happens between the read and the conditional update, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
 
 ### Contacts
 
