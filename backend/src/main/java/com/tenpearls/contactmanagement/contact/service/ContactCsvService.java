@@ -8,6 +8,8 @@ import com.tenpearls.contactmanagement.contact.dto.ContactRequest;
 import com.tenpearls.contactmanagement.contact.dto.LabeledEmailRequest;
 import com.tenpearls.contactmanagement.contact.dto.LabeledPhoneRequest;
 import com.tenpearls.contactmanagement.contact.entity.Contact;
+import com.tenpearls.contactmanagement.contact.entity.ContactEmail;
+import com.tenpearls.contactmanagement.contact.entity.ContactPhone;
 import com.tenpearls.contactmanagement.contact.repository.ContactRepository;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.service.UserService;
@@ -27,8 +29,13 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +47,7 @@ public class ContactCsvService {
     private static final Logger log = LoggerFactory.getLogger(ContactCsvService.class);
     private static final int MAX_IMPORT_ROWS = 1000;
     private static final String[] HEADERS = {"firstName", "lastName", "title", "emails", "phones"};
+    private static final String FORMULA_PREFIX_CHARS = "=+-@\t\r";
 
     private final ContactRepository contactRepository;
     private final UserService userService;
@@ -59,24 +67,38 @@ public class ContactCsvService {
     @Transactional(readOnly = true)
     public String exportCsv(String loginIdentifier) {
         User owner = userService.getByLoginIdentifier(loginIdentifier);
+        Long ownerId = owner.getId();
         List<Contact> contacts = contactRepository
-                .findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(owner.getId());
+                .findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(ownerId);
+
+        Map<Long, List<CsvEmail>> emailsByContact = new HashMap<>();
+        for (ContactEmail email : contactRepository.findEmailsByOwnerId(ownerId)) {
+            emailsByContact.computeIfAbsent(email.getContact().getId(), id -> new ArrayList<>())
+                    .add(new CsvEmail(email.getLabel(), email.getEmail()));
+        }
+        Map<Long, List<CsvPhone>> phonesByContact = new HashMap<>();
+        for (ContactPhone phone : contactRepository.findPhonesByOwnerId(ownerId)) {
+            phonesByContact.computeIfAbsent(phone.getContact().getId(), id -> new ArrayList<>())
+                    .add(new CsvPhone(phone.getLabel(), phone.getPhone()));
+        }
 
         StringWriter writer = new StringWriter();
         try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(HEADERS))) {
             for (Contact contact : contacts) {
                 printer.printRecord(
-                        contact.getFirstName(),
-                        contact.getLastName(),
-                        contact.getTitle() == null ? "" : contact.getTitle(),
-                        emailsJson(contact),
-                        phonesJson(contact)
+                        neutralizeFormula(contact.getFirstName()),
+                        neutralizeFormula(contact.getLastName()),
+                        neutralizeFormula(contact.getTitle()),
+                        objectMapper.writeValueAsString(
+                                emailsByContact.getOrDefault(contact.getId(), List.of())),
+                        objectMapper.writeValueAsString(
+                                phonesByContact.getOrDefault(contact.getId(), List.of()))
                 );
             }
         } catch (IOException ex) {
             throw new UncheckedIOException("Failed to export contacts", ex);
         }
-        log.info("Exported {} contacts for user {}", contacts.size(), owner.getId());
+        log.info("Exported {} contacts for user {}", contacts.size(), ownerId);
         return writer.toString();
     }
 
@@ -102,8 +124,13 @@ public class ContactCsvService {
     }
 
     private String readFile(MultipartFile file) {
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
         try {
-            return new String(file.getBytes(), StandardCharsets.UTF_8);
+            return decoder.decode(ByteBuffer.wrap(file.getBytes())).toString();
+        } catch (CharacterCodingException ex) {
+            throw new BadRequestException("CSV file must be valid UTF-8");
         } catch (IOException ex) {
             throw new BadRequestException("Could not read CSV file");
         }
@@ -119,6 +146,10 @@ public class ContactCsvService {
 
         try (CSVParser parser = format.parse(new StringReader(content))) {
             Map<String, Integer> headers = parser.getHeaderMap();
+            if (headers.isEmpty()
+                    || headers.keySet().stream().anyMatch(name -> name == null || name.isBlank())) {
+                throw new BadRequestException("CSV headers must not be blank");
+            }
             if (!headers.containsKey("firstName") || !headers.containsKey("lastName")) {
                 throw new BadRequestException("CSV must include firstName and lastName columns");
             }
@@ -134,7 +165,7 @@ public class ContactCsvService {
                 validateRow(request, rowNumber);
                 contacts.add(toContact(owner, request));
             }
-        } catch (IOException ex) {
+        } catch (UncheckedIOException | IOException | IllegalArgumentException ex) {
             throw new BadRequestException("Invalid CSV file");
         }
 
@@ -146,9 +177,9 @@ public class ContactCsvService {
 
     private ContactRequest toContactRequest(CSVRecord record, int rowNumber) {
         return new ContactRequest(
-                value(record, "firstName"),
-                value(record, "lastName"),
-                value(record, "title"),
+                restoreFormulaPrefix(value(record, "firstName")),
+                restoreFormulaPrefix(value(record, "lastName")),
+                restoreFormulaPrefix(value(record, "title")),
                 parseEmails(value(record, "emails"), rowNumber),
                 parsePhones(value(record, "phones"), rowNumber),
                 null
@@ -215,18 +246,20 @@ public class ContactCsvService {
         return contact;
     }
 
-    private String emailsJson(Contact contact) throws JsonProcessingException {
-        List<CsvEmail> emails = contact.getEmails().stream()
-                .map(email -> new CsvEmail(email.getLabel(), email.getEmail()))
-                .toList();
-        return objectMapper.writeValueAsString(emails);
+    private String neutralizeFormula(String value) {
+        if (value != null && !value.isEmpty()
+                && FORMULA_PREFIX_CHARS.indexOf(value.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        return value == null ? "" : value;
     }
 
-    private String phonesJson(Contact contact) throws JsonProcessingException {
-        List<CsvPhone> phones = contact.getPhones().stream()
-                .map(phone -> new CsvPhone(phone.getLabel(), phone.getPhone()))
-                .toList();
-        return objectMapper.writeValueAsString(phones);
+    private String restoreFormulaPrefix(String value) {
+        if (value != null && value.length() > 1 && value.charAt(0) == '\''
+                && FORMULA_PREFIX_CHARS.indexOf(value.charAt(1)) >= 0) {
+            return value.substring(1);
+        }
+        return value;
     }
 
     private record CsvEmail(String label, String email) {

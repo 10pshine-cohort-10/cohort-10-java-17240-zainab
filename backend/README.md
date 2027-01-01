@@ -139,6 +139,8 @@ Jane,Doe,Engineering Manager,"[{""label"":""work"",""email"":""jane.doe@example.
 
 `title`, `emails`, and `phones` may be left empty. Exported files use this format and can be re-imported directly.
 
+First name, last name, and title values that start with `=`, `+`, `-`, `@`, a tab, or a carriage return are prefixed with `'` on export to prevent spreadsheet formula execution; `emails` and `phones` are unchanged. Import removes that prefix when the next character is formula-leading, so exported files round-trip. Imported files must be valid UTF-8, and malformed CSV or invalid rows return `400 Bad Request` without saving any contacts.
+
 ### SonarQube
 
 The backend uses the SonarQube Gradle plugin with JaCoCo for test coverage. The plugin is pinned to version 7.5 so the scanner supports Java 17.

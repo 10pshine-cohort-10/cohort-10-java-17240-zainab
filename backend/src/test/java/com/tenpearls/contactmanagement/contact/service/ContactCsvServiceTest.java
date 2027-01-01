@@ -18,9 +18,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -48,6 +50,9 @@ class ContactCsvServiceTest {
     @Mock
     private UserService userService;
 
+    @Captor
+    private ArgumentCaptor<Iterable<Contact>> contactsCaptor;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
     private ContactCsvService contactCsvService;
@@ -65,15 +70,19 @@ class ContactCsvServiceTest {
     @Test
     void exportsContactsWithCsvHeadersAndJsonContactDetails() throws Exception {
         User owner = owner();
-        Contact contact = new Contact(owner, "Jane", "Doe", "Manager");
+        Contact contact = contactWithId(10L, owner, "Jane", "Doe", "Manager");
         contact.addEmail("work", "jane.doe@example.com");
         contact.addPhone("mobile", "+15551234567");
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
         when(contactRepository.findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(OWNER_ID))
                 .thenReturn(List.of(contact));
+        when(contactRepository.findEmailsByOwnerId(OWNER_ID)).thenReturn(contact.getEmails());
+        when(contactRepository.findPhonesByOwnerId(OWNER_ID)).thenReturn(contact.getPhones());
 
         String csv = contactCsvService.exportCsv(LOGIN);
 
+        verify(contactRepository).findEmailsByOwnerId(OWNER_ID);
+        verify(contactRepository).findPhonesByOwnerId(OWNER_ID);
         try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
             List<CSVRecord> records = parser.getRecords();
             assertThat(records).hasSize(1);
@@ -95,6 +104,67 @@ class ContactCsvServiceTest {
     }
 
     @Test
+    void exportLoadsCollectionsForAllContactsInFixedQueries() throws Exception {
+        User owner = owner();
+        Contact jane = contactWithId(10L, owner, "Jane", "Doe", "Manager");
+        jane.addEmail("work", "jane@example.com");
+        jane.addPhone("mobile", "+15551234567");
+        Contact alice = contactWithId(20L, owner, "Alice", "Smith", "Engineer");
+        alice.addEmail("home", "alice@example.com");
+        alice.addPhone("work", "+15557654321");
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(OWNER_ID))
+                .thenReturn(List.of(jane, alice));
+        when(contactRepository.findEmailsByOwnerId(OWNER_ID))
+                .thenReturn(List.of(jane.getEmails().get(0), alice.getEmails().get(0)));
+        when(contactRepository.findPhonesByOwnerId(OWNER_ID))
+                .thenReturn(List.of(jane.getPhones().get(0), alice.getPhones().get(0)));
+
+        String csv = contactCsvService.exportCsv(LOGIN);
+
+        verify(contactRepository).findEmailsByOwnerId(OWNER_ID);
+        verify(contactRepository).findPhonesByOwnerId(OWNER_ID);
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
+            List<CSVRecord> records = parser.getRecords();
+            assertThat(records).hasSize(2);
+            assertThat(objectMapper.readTree(records.get(0).get("emails"))
+                    .get(0).path("email").asText()).isEqualTo("jane@example.com");
+            assertThat(objectMapper.readTree(records.get(0).get("phones"))
+                    .get(0).path("phone").asText()).isEqualTo("+15551234567");
+            assertThat(objectMapper.readTree(records.get(1).get("emails"))
+                    .get(0).path("email").asText()).isEqualTo("alice@example.com");
+            assertThat(objectMapper.readTree(records.get(1).get("phones"))
+                    .get(0).path("phone").asText()).isEqualTo("+15557654321");
+        }
+    }
+
+    @Test
+    void exportsFormulaLeadingTextWithPrefixAndLeavesContactDetailsUntouched() throws Exception {
+        User owner = owner();
+        Contact contact = contactWithId(10L, owner, "=SUM(A1)", "+cmd", "-1+1");
+        contact.addEmail("@work", "jane@example.com");
+        contact.addPhone("+mobile", "+15551234567");
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(OWNER_ID))
+                .thenReturn(List.of(contact));
+        when(contactRepository.findEmailsByOwnerId(OWNER_ID)).thenReturn(contact.getEmails());
+        when(contactRepository.findPhonesByOwnerId(OWNER_ID)).thenReturn(contact.getPhones());
+
+        String csv = contactCsvService.exportCsv(LOGIN);
+
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
+            CSVRecord row = parser.getRecords().get(0);
+            assertThat(row.get("firstName")).isEqualTo("'=SUM(A1)");
+            assertThat(row.get("lastName")).isEqualTo("'+cmd");
+            assertThat(row.get("title")).isEqualTo("'-1+1");
+            JsonNode emails = objectMapper.readTree(row.get("emails"));
+            assertThat(emails.get(0).path("label").asText()).isEqualTo("@work");
+            JsonNode phones = objectMapper.readTree(row.get("phones"));
+            assertThat(phones.get(0).path("label").asText()).isEqualTo("+mobile");
+        }
+    }
+
+    @Test
     void importsValidCsvRowsAndNormalizesContactDetails() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
@@ -107,11 +177,9 @@ class ContactCsvServiceTest {
         int imported = contactCsvService.importCsv(LOGIN, csvFile(csv));
 
         assertThat(imported).isEqualTo(2);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Iterable<Contact>> captor = ArgumentCaptor.forClass(Iterable.class);
-        verify(contactRepository).saveAll(captor.capture());
+        verify(contactRepository).saveAll(contactsCaptor.capture());
         List<Contact> saved = new ArrayList<>();
-        captor.getValue().forEach(saved::add);
+        contactsCaptor.getValue().forEach(saved::add);
         assertThat(saved).hasSize(2);
         assertThat(saved)
                 .extracting(Contact::getFirstName, Contact::getLastName, Contact::getTitle)
@@ -199,6 +267,75 @@ class ContactCsvServiceTest {
         assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv.toString())))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("CSV file can contain at most 1000 contacts");
+    }
+
+    @Test
+    void rejectsUnterminatedQuotedField() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = "firstName,lastName,title,emails,phones\n\"Jane,Doe";
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Invalid CSV file");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsBlankHeaders() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = "firstName,,title,emails,phones\nJane,Doe,Manager,,\n";
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Invalid CSV file");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsInvalidUtf8File() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "contacts.csv",
+                "text/csv",
+                new byte[]{(byte) 0xC3, (byte) 0x28}
+        );
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, file))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV file must be valid UTF-8");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void importRestoresFormulaEscapedTextFields() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                '=SUM(A1),'+cmd,'-1+1,,
+                """;
+
+        int imported = contactCsvService.importCsv(LOGIN, csvFile(csv));
+
+        assertThat(imported).isEqualTo(1);
+        verify(contactRepository).saveAll(contactsCaptor.capture());
+        Contact saved = contactsCaptor.getValue().iterator().next();
+        assertThat(saved.getFirstName()).isEqualTo("=SUM(A1)");
+        assertThat(saved.getLastName()).isEqualTo("+cmd");
+        assertThat(saved.getTitle()).isEqualTo("-1+1");
+    }
+
+    private Contact contactWithId(Long id, User owner, String firstName, String lastName, String title) {
+        Contact contact = new Contact(owner, firstName, lastName, title);
+        ReflectionTestUtils.setField(contact, "id", id);
+        return contact;
     }
 
     private MockMultipartFile csvFile(String csv) {
