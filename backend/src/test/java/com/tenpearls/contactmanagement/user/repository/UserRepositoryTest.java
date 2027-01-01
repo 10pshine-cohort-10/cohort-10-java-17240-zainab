@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageRequest;
 import com.tenpearls.contactmanagement.common.audit.AuditingConfig;
 import com.tenpearls.contactmanagement.user.entity.User;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
