@@ -47,7 +47,8 @@ class JwtServiceTest {
         JwtService jwtService = new JwtService(SECRET, 60);
         User user = new User("Jane", "Doe", "jane@example.com", "hash");
         UserPrincipal principal = new UserPrincipal(user);
-        String token = jwtService.generateToken("jane@example.com", 0);
+        user.incrementTokenVersion();
+        String token = jwtService.generateToken("jane@example.com", user.getTokenVersion());
 
         assertThat(jwtService.isTokenValid(token, principal)).isTrue();
         user.incrementTokenVersion();

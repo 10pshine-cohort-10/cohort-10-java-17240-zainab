@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -16,6 +17,7 @@ import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
 import java.time.Instant;
 
 @Entity
+@DynamicUpdate
 @Table(
         name = "app_users",
         uniqueConstraints = @UniqueConstraint(name = "uk_app_users_email", columnNames = "email")

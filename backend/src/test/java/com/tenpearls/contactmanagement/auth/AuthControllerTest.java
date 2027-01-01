@@ -12,7 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -22,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -46,6 +52,9 @@ class AuthControllerTest {
 
     @Autowired
     private JwtService jwtService;
+
+    @MockBean
+    private JavaMailSender mailSender;
 
     @BeforeEach
     void clearUsers() {
@@ -180,6 +189,40 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(verifyEmailJson(refreshed.getVerificationToken())))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void emailSignupRollsBackWhenVerificationEmailFails() throws Exception {
+        doThrow(new MailSendException("SMTP unavailable"))
+                .when(mailSender).send(any(SimpleMailMessage.class));
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", null, "password123")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Something went wrong"));
+
+        assertThat(userRepository.findByLoginIdentifier("jane@example.com")).isEmpty();
+    }
+
+    @Test
+    void resendVerificationKeepsPreviousTokenWhenEmailFails() throws Exception {
+        signupRequest("jane@example.com", null, "password123");
+        String oldToken = userRepository.findByLoginIdentifier("jane@example.com")
+                .orElseThrow()
+                .getVerificationToken();
+
+        doThrow(new MailSendException("SMTP unavailable"))
+                .when(mailSender).send(any(SimpleMailMessage.class));
+
+        mockMvc.perform(post("/api/auth/resend-verification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(resendVerificationJson("jane@example.com")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Something went wrong"));
+
+        User reloaded = userRepository.findByLoginIdentifier("jane@example.com").orElseThrow();
+        assertThat(reloaded.getVerificationToken()).isEqualTo(oldToken);
     }
 
     @Test

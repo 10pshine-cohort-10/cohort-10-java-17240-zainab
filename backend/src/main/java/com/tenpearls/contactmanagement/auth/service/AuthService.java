@@ -84,6 +84,7 @@ public class AuthService {
         userService.verifyEmail(token);
     }
 
+    @Transactional
     public void resendVerification(String email) {
         userService.resendVerification(email)
                 .ifPresent(user -> emailService.sendVerificationEmail(

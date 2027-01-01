@@ -25,12 +25,11 @@ public class EmailService {
     }
 
     public void sendVerificationEmail(String recipient, String token) {
-        String link = frontendUrl + "/verify-email?token=" + token;
         if (fromAddress == null || fromAddress.isBlank()) {
-            log.debug("Mail is not configured; verification link for {}: {}", recipient, link);
-            return;
+            throw new IllegalStateException("Mail is not configured");
         }
 
+        String link = frontendUrl + "/verify-email?token=" + token;
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(fromAddress);
         message.setTo(recipient);

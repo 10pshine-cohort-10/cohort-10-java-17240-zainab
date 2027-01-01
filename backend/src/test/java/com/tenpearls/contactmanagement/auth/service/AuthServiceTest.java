@@ -43,11 +43,12 @@ class AuthServiceTest {
     @Test
     void loginBuildsTokenFromAuthenticatedPrincipalWithoutSecondLookup() {
         User user = new User("Jane", "Doe", "Jane@Example.COM", "hash");
+        user.incrementTokenVersion();
         UserPrincipal principal = new UserPrincipal(user);
         Authentication authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
-        when(jwtService.generateToken("Jane@Example.COM", 0)).thenReturn("jwt-token");
+        when(jwtService.generateToken("Jane@Example.COM", 1)).thenReturn("jwt-token");
         when(jwtService.getExpirationSeconds()).thenReturn(3600L);
 
         AuthResponse response = authService.login(new LoginRequest("jane@example.com", "password123"));
@@ -56,7 +57,7 @@ class AuthServiceTest {
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresInSeconds()).isEqualTo(3600L);
         assertThat(response.user().email()).isEqualTo("Jane@Example.COM");
-        verify(jwtService).generateToken("Jane@Example.COM", 0);
+        verify(jwtService).generateToken("Jane@Example.COM", 1);
         verifyNoInteractions(userService);
     }
 

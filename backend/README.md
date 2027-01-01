@@ -17,12 +17,12 @@ Set these environment variables before running the app:
 | `JWT_EXPIRATION_MINUTES` | `60` |
 | `MAIL_HOST` | `smtp.gmail.com` |
 | `MAIL_PORT` | `587` |
-| `MAIL_USERNAME` | optional; Gmail address for verification emails |
-| `MAIL_PASSWORD` | optional; Gmail app password |
+| `MAIL_USERNAME` | required for email signup and resend; Gmail address sending verification emails |
+| `MAIL_PASSWORD` | required with `MAIL_USERNAME`; Gmail app password |
 | `FRONTEND_URL` | `http://localhost:5173` |
 | `APP_LOG_LEVEL` | `INFO` |
 
-If `MAIL_USERNAME` is empty, verification links are written to the `DEBUG` log instead of being emailed.
+Email signup and resend require mail to be configured. If mail is not configured or sending fails, the request fails and no new account or replacement verification token is committed.
 
 Create the `contact_management` database in SQL Server first, or override `DB_URL` to point at an existing database. Hibernate creates or updates the tables based on `JPA_DDL_AUTO`.
 
@@ -53,7 +53,7 @@ Signup requires either an `email` or a `phone` number (not both). Email accounts
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
 
-Email signup sends a verification link to `FRONTEND_URL/verify-email?token=...`. Submit the token to `POST /api/auth/verify-email` (`{ "token": "..." }`). Unverified email accounts receive `403 Forbidden` on login until verified. `POST /api/auth/resend-verification` accepts `{ "email": "..." }`.
+Email signup sends a verification link to `FRONTEND_URL/verify-email?token=...`. Submit the token to `POST /api/auth/verify-email` (`{ "token": "..." }`). Unverified email accounts receive `403 Forbidden` on login until verified. `POST /api/auth/resend-verification` accepts `{ "email": "..." }`; a failed resend leaves the previous verification link valid.
 
 `POST /api/auth/logout` requires a bearer token and invalidates all existing tokens for that user. Tokens are otherwise valid until expiry.
 

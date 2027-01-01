@@ -6,6 +6,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -27,11 +28,13 @@ class EmailServiceTest {
     }
 
     @Test
-    void skipsSendingWhenMailIsNotConfigured() {
+    void rejectsSendingWhenMailIsNotConfigured() {
         JavaMailSender mailSender = mock(JavaMailSender.class);
         EmailService emailService = new EmailService(mailSender, "", "http://localhost:5173");
 
-        emailService.sendVerificationEmail("jane@example.com", "token-123");
+        assertThatThrownBy(() -> emailService.sendVerificationEmail("jane@example.com", "token-123"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Mail is not configured");
 
         verifyNoInteractions(mailSender);
     }
