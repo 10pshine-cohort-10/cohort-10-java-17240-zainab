@@ -9,11 +9,14 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface ContactRepository extends JpaRepository<Contact, Long> {
 
     Optional<Contact> findByIdAndOwnerId(Long id, Long ownerId);
+
+    List<Contact> findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(Long ownerId);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select c from Contact c where c.id = :id and c.owner.id = :ownerId")

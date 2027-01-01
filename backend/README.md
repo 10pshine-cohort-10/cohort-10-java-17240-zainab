@@ -81,6 +81,8 @@ All contact endpoints require an `Authorization: Bearer <token>` header. Contact
 | `GET` | `/api/contacts/{id}` | Get a contact profile |
 | `PUT` | `/api/contacts/{id}` | Update a contact |
 | `DELETE` | `/api/contacts/{id}` | Delete a contact |
+| `GET` | `/api/contacts/export` | Export the authenticated user's contacts as CSV |
+| `POST` | `/api/contacts/import` | Import contacts from a CSV upload |
 
 List query parameters:
 
@@ -121,6 +123,21 @@ Example create/update request:
 Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
 
 Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
+
+### Contact CSV export and import
+
+`GET /api/contacts/export` downloads the authenticated user's contacts as `contacts.csv` (`text/csv`), sorted by last name, first name, then ID.
+
+`POST /api/contacts/import` accepts a `multipart/form-data` request with a `file` part and returns `201 Created` with `{ "imported": <count> }`. Import is atomic: if any row is invalid, no contacts are saved. A file can contain at most 1,000 contacts, and all required/optional columns follow the same validation rules as contact create/update.
+
+CSV columns are `firstName,lastName,title,emails,phones`. The `emails` and `phones` cells contain JSON arrays matching the API fields:
+
+```csv
+firstName,lastName,title,emails,phones
+Jane,Doe,Engineering Manager,"[{""label"":""work"",""email"":""jane.doe@example.com""}]","[{""label"":""mobile"",""phone"":""+15551234567""}]"
+```
+
+`title`, `emails`, and `phones` may be left empty. Exported files use this format and can be re-imported directly.
 
 ### SonarQube
 

@@ -1,0 +1,218 @@
+package com.tenpearls.contactmanagement.contact.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tenpearls.contactmanagement.common.exception.BadRequestException;
+import com.tenpearls.contactmanagement.contact.entity.Contact;
+import com.tenpearls.contactmanagement.contact.entity.ContactEmail;
+import com.tenpearls.contactmanagement.contact.entity.ContactPhone;
+import com.tenpearls.contactmanagement.contact.repository.ContactRepository;
+import com.tenpearls.contactmanagement.user.entity.User;
+import com.tenpearls.contactmanagement.user.service.UserService;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ContactCsvServiceTest {
+
+    private static final String LOGIN = "jane@example.com";
+    private static final Long OWNER_ID = 1L;
+
+    @Mock
+    private ContactRepository contactRepository;
+
+    @Mock
+    private UserService userService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+    private ContactCsvService contactCsvService;
+
+    @BeforeEach
+    void setUp() {
+        contactCsvService = new ContactCsvService(
+                contactRepository,
+                userService,
+                objectMapper,
+                validator
+        );
+    }
+
+    @Test
+    void exportsContactsWithCsvHeadersAndJsonContactDetails() throws Exception {
+        User owner = owner();
+        Contact contact = new Contact(owner, "Jane", "Doe", "Manager");
+        contact.addEmail("work", "jane.doe@example.com");
+        contact.addPhone("mobile", "+15551234567");
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(OWNER_ID))
+                .thenReturn(List.of(contact));
+
+        String csv = contactCsvService.exportCsv(LOGIN);
+
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
+            List<CSVRecord> records = parser.getRecords();
+            assertThat(records).hasSize(1);
+            CSVRecord row = records.get(0);
+            assertThat(row.get("firstName")).isEqualTo("Jane");
+            assertThat(row.get("lastName")).isEqualTo("Doe");
+            assertThat(row.get("title")).isEqualTo("Manager");
+
+            JsonNode emails = objectMapper.readTree(row.get("emails"));
+            assertThat(emails).hasSize(1);
+            assertThat(emails.get(0).path("label").asText()).isEqualTo("work");
+            assertThat(emails.get(0).path("email").asText()).isEqualTo("jane.doe@example.com");
+
+            JsonNode phones = objectMapper.readTree(row.get("phones"));
+            assertThat(phones).hasSize(1);
+            assertThat(phones.get(0).path("label").asText()).isEqualTo("mobile");
+            assertThat(phones.get(0).path("phone").asText()).isEqualTo("+15551234567");
+        }
+    }
+
+    @Test
+    void importsValidCsvRowsAndNormalizesContactDetails() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,"[{""label"":""work"",""email"":""JANE@EXAMPLE.COM""}]","[{""label"":""mobile"",""phone"":""+1 (555) 123-4567""}]"
+                Alice,Smith,,,
+                """;
+
+        int imported = contactCsvService.importCsv(LOGIN, csvFile(csv));
+
+        assertThat(imported).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Iterable<Contact>> captor = ArgumentCaptor.forClass(Iterable.class);
+        verify(contactRepository).saveAll(captor.capture());
+        List<Contact> saved = new ArrayList<>();
+        captor.getValue().forEach(saved::add);
+        assertThat(saved).hasSize(2);
+        assertThat(saved)
+                .extracting(Contact::getFirstName, Contact::getLastName, Contact::getTitle)
+                .containsExactly(
+                        tuple("Jane", "Doe", "Manager"),
+                        tuple("Alice", "Smith", null)
+                );
+        Contact jane = saved.get(0);
+        assertThat(jane.getEmails())
+                .extracting(ContactEmail::getLabel, ContactEmail::getEmail)
+                .containsExactly(tuple("work", "jane@example.com"));
+        assertThat(jane.getPhones())
+                .extracting(ContactPhone::getLabel, ContactPhone::getPhone)
+                .containsExactly(tuple("mobile", "+15551234567"));
+    }
+
+    @Test
+    void rejectsInvalidRowWithoutSavingAnyContacts() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,"[{""label"":""work"",""email"":""jane@example.com""}]","[]"
+                Alice,Smith,Manager,"[{""label"":""work"",""email"":""not-an-email""}]","[]"
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Row 3")
+                .hasMessageContaining("Enter a valid email");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsMalformedEmailJson() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,,not-json,
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Row 2: emails must be a JSON array");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsCsvMissingRequiredHeaders() {
+        String csv = """
+                firstName,title
+                Jane,Manager
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV must include firstName and lastName columns");
+    }
+
+    @Test
+    void rejectsEmptyFileAndHeaderOnlyFile() {
+        assertThatThrownBy(() -> contactCsvService.importCsv(
+                LOGIN,
+                new MockMultipartFile("file", "contacts.csv", "text/csv", new byte[0])
+        ))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV file is required");
+
+        String headerOnly = "firstName,lastName,title,emails,phones\n";
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(headerOnly)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV file contains no contacts");
+    }
+
+    @Test
+    void rejectsTooManyCsvRows() {
+        StringBuilder csv = new StringBuilder("firstName,lastName,title,emails,phones\n");
+        for (int i = 0; i < 1001; i++) {
+            csv.append("Jane,Doe,,,\n");
+        }
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv.toString())))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV file can contain at most 1000 contacts");
+    }
+
+    private MockMultipartFile csvFile(String csv) {
+        return new MockMultipartFile(
+                "file",
+                "contacts.csv",
+                "text/csv",
+                csv.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private User owner() {
+        User owner = mock(User.class);
+        lenient().when(owner.getId()).thenReturn(OWNER_ID);
+        return owner;
+    }
+}

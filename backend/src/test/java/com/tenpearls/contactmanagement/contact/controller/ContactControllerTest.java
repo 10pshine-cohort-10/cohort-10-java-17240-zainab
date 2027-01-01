@@ -7,6 +7,9 @@ import com.tenpearls.contactmanagement.contact.repository.ContactRepository;
 import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -24,10 +28,14 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -557,6 +565,128 @@ class ContactControllerTest {
                         .header("Authorization", bearer(token)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Contact not found"));
+    }
+
+    @Test
+    void exportReturnsCurrentUsersContactsAsCsv() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        String otherToken = signupAndGetToken("other@example.com");
+        createContactWithDetails(token);
+        createContact(token, "Alice", "Smith", "Manager");
+        createContact(otherToken, "Other", "Person", "None");
+
+        MvcResult result = mockMvc.perform(get("/api/contacts/export")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"contacts.csv\""))
+                .andExpect(content().contentTypeCompatibleWith("text/csv"))
+                .andReturn();
+
+        String csv = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<CSVRecord> records;
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
+            records = parser.getRecords();
+        }
+
+        assertThat(records).hasSize(2);
+        assertThat(records.get(0).get("lastName")).isEqualTo("Doe");
+        assertThat(records.get(0).get("firstName")).isEqualTo("Jane");
+        assertThat(records.get(0).get("title")).isEqualTo("Engineering Manager");
+        assertThat(records.get(0).get("emails"))
+                .contains("\"label\":\"work\"", "\"email\":\"jane.doe@example.com\"");
+        assertThat(records.get(0).get("phones")).contains("+15551234567");
+        assertThat(records.get(1).get("lastName")).isEqualTo("Smith");
+        assertThat(records.get(1).get("emails")).isEqualTo("[]");
+    }
+
+    @Test
+    void importCreatesContactsForCurrentUser() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,"[{""label"":""work"",""email"":""JANE@EXAMPLE.COM""}]","[{""label"":""mobile"",""phone"":""+1 (555) 123-4567""}]"
+                Alice,Smith,,,
+                """;
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "contacts.csv",
+                "text/csv",
+                csv.getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/contacts/import")
+                        .file(file)
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Contacts imported"))
+                .andExpect(jsonPath("$.data.imported").value(2));
+
+        assertThat(contactRepository.count()).isEqualTo(2);
+        MvcResult listResult = mockMvc.perform(get("/api/contacts")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(2))
+                .andReturn();
+        JsonNode contacts = objectMapper.readTree(
+                listResult.getResponse().getContentAsString(StandardCharsets.UTF_8)
+        ).path("data").path("content");
+        long janeId = 0;
+        for (JsonNode contact : contacts) {
+            if ("Doe".equals(contact.path("lastName").asText())) {
+                janeId = contact.path("id").asLong();
+            }
+        }
+        assertThat(janeId).isPositive();
+
+        mockMvc.perform(get("/api/contacts/{id}", janeId)
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("Manager"))
+                .andExpect(jsonPath("$.data.emails[0].label").value("work"))
+                .andExpect(jsonPath("$.data.emails[0].email").value("jane@example.com"))
+                .andExpect(jsonPath("$.data.phones[0].label").value("mobile"))
+                .andExpect(jsonPath("$.data.phones[0].phone").value("+15551234567"));
+    }
+
+    @Test
+    void importRejectsInvalidRowWithoutSavingAnyContacts() throws Exception {
+        String token = signupAndGetToken("jane@example.com");
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,"[{""label"":""work"",""email"":""jane@example.com""}]","[]"
+                Alice,Smith,Manager,"[{""label"":""work"",""email"":""not-an-email""}]","[]"
+                """;
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "contacts.csv",
+                "text/csv",
+                csv.getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/contacts/import")
+                        .file(file)
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("Row 3")))
+                .andExpect(jsonPath("$.message").value(containsString("Enter a valid email")));
+
+        assertThat(contactRepository.count()).isZero();
+    }
+
+    @Test
+    void importAndExportRequireAuthentication() throws Exception {
+        mockMvc.perform(get("/api/contacts/export"))
+                .andExpect(status().isUnauthorized());
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "contacts.csv",
+                "text/csv",
+                "firstName,lastName\nJane,Doe\n".getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/contacts/import").file(file))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
