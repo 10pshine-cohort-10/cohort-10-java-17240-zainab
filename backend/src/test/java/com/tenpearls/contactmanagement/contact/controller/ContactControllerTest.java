@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tenpearls.contactmanagement.contact.repository.ContactRepository;
+import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import org.junit.jupiter.api.AfterEach;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -44,6 +46,9 @@ class ContactControllerTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void cleanDatabaseBeforeTest() {
@@ -596,10 +601,17 @@ class ContactControllerTest {
     }
 
     private String signupAndGetToken(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/signup")
+        userRepository.saveAndFlush(new User(
+                "Jane",
+                "Doe",
+                email,
+                passwordEncoder.encode("password123")
+        ));
+
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson(email, "password123")))
-                .andExpect(status().isCreated())
+                        .content(loginJson(email, "password123")))
+                .andExpect(status().isOk())
                 .andReturn();
 
         JsonNode response = objectMapper.readTree(
@@ -608,11 +620,9 @@ class ContactControllerTest {
         return response.path("data").path("token").asText();
     }
 
-    private String signupJson(String email, String password) throws JsonProcessingException {
+    private String loginJson(String email, String password) throws JsonProcessingException {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("firstName", "Jane");
-        body.put("lastName", "Doe");
-        body.put("email", email);
+        body.put("identifier", email);
         body.put("password", password);
         return objectMapper.writeValueAsString(body);
     }

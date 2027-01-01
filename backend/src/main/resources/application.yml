@@ -12,11 +12,23 @@ spring:
       ddl-auto: ${JPA_DDL_AUTO:update}
   jackson:
     default-property-inclusion: non_null
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
 
 server:
   port: 8080
 
 app:
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
   cors:
     allowed-origins: http://localhost:5173,http://localhost:3000
   jwt:

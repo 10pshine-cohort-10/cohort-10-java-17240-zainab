@@ -15,7 +15,14 @@ Set these environment variables before running the app:
 | `JPA_DDL_AUTO` | `update` |
 | `JWT_SECRET` | required; use at least 32 characters |
 | `JWT_EXPIRATION_MINUTES` | `60` |
+| `MAIL_HOST` | `smtp.gmail.com` |
+| `MAIL_PORT` | `587` |
+| `MAIL_USERNAME` | optional; Gmail address for verification emails |
+| `MAIL_PASSWORD` | optional; Gmail app password |
+| `FRONTEND_URL` | `http://localhost:5173` |
 | `APP_LOG_LEVEL` | `INFO` |
+
+If `MAIL_USERNAME` is empty, verification links are written to the `DEBUG` log instead of being emailed.
 
 Create the `contact_management` database in SQL Server first, or override `DB_URL` to point at an existing database. Hibernate creates or updates the tables based on `JPA_DDL_AUTO`.
 
@@ -32,9 +39,9 @@ sh ./gradlew test
 
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/logout`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
-Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
+Signup requires either an `email` or a `phone` number (not both). Email accounts must verify their email address before logging in; phone accounts are verified immediately. Login accepts an email address or phone number in the `identifier` field:
 
 ```json
 {
@@ -45,6 +52,10 @@ Signup requires an `email`. Login accepts an email address or phone number in th
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
+
+Email signup sends a verification link to `FRONTEND_URL/verify-email?token=...`. Submit the token to `POST /api/auth/verify-email` (`{ "token": "..." }`). Unverified email accounts receive `403 Forbidden` on login until verified. `POST /api/auth/resend-verification` accepts `{ "email": "..." }`.
+
+`POST /api/auth/logout` requires a bearer token and invalidates all existing tokens for that user. Tokens are otherwise valid until expiry.
 
 ### Change password
 
@@ -139,12 +150,13 @@ $env:SONAR_TOKEN = "<your-token>"
 
 ### Rollback and compatibility
 
-This backend stores contacts and supports phone-only accounts, while new signups require an email (so phone-only rows can only be pre-existing legacy accounts). Phone login normalizes separators when matching legacy rows.
+This backend stores contacts and supports email or phone accounts. Phone login normalizes separators when matching legacy rows.
 
 If you roll back to a build that predates these features, keep the existing database (rows and signing key) and expect the older build to:
 
-* reject phone-only sign-in because it requires an email (legacy phone-only accounts cannot sign in with an email-only build);
+* reject phone-only sign-in because it requires an email;
 * reject the `identifier` login field; clients that switched from `email` to `identifier` must send `email` again or be routed to a compatible backend (clients that kept using `email` work with both versions);
+* reject logout and email-verification endpoints;
 * have no contact endpoints, so stored contacts cannot be read or written.
 
 A binary rollback alone does not immediately revoke sessions, as already-issued tokens may keep working until they expire. Retain a phone-capable login path and a contact-capable backend—or restore a compatible version against the preserved database—and do not discard the `app_users`, `contacts`, `contact_emails`, or `contact_phones` tables during a rollback.

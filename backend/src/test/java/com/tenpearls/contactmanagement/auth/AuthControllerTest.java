@@ -53,33 +53,33 @@ class AuthControllerTest {
     }
 
     @Test
-    void signupReturnsToken() throws Exception {
-        mockMvc.perform(post("/api/auth/signup")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("jane@example.com", null, "password123")))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.token").isNotEmpty())
-                .andExpect(jsonPath("$.data.user.email").value("jane@example.com"))
-                .andExpect(jsonPath("$.data.user.phone").doesNotExist());
-    }
-
-    @Test
-    void signupRejectsPhoneOnly() throws Exception {
+    void signupWithPhoneReturnsToken() throws Exception {
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(null, "+1 (555) 123-4567", "password123")))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.email").value("Email is required"));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.user.phone").value("+15551234567"))
+                .andExpect(jsonPath("$.data.user.email").doesNotExist());
     }
 
     @Test
-    void signupRejectsMissingEmail() throws Exception {
+    void signupRejectsBothEmailAndPhone() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", "+1 (555) 123-4567", "password123")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Provide either an email or a phone number, not both"));
+    }
+
+    @Test
+    void signupRejectsMissingEmailAndPhone() throws Exception {
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(null, null, "password123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.email").value("Email is required"));
+                .andExpect(jsonPath("$.message").value("Email or phone number is required"));
     }
 
     @Test
@@ -92,8 +92,17 @@ class AuthControllerTest {
     }
 
     @Test
+    void signupRejectsInvalidPhone() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson(null, "not-a-phone", "password123")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.phone").value("Enter a valid phone number"));
+    }
+
+    @Test
     void signupRejectsDuplicateEmail() throws Exception {
-        signup("jane@example.com", null, "password123");
+        signupRequest("jane@example.com", null, "password123");
 
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,6 +110,113 @@ class AuthControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("Email is already registered"));
+    }
+
+    @Test
+    void signupRejectsDuplicatePhone() throws Exception {
+        signupRequest(null, "+1 (555) 123-4567", "password123");
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson(null, "+15551234567", "password456")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Phone number is already registered"));
+    }
+
+    @Test
+    void emailSignupRequiresVerificationBeforeLogin() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("jane@example.com", null, "password123")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        User saved = userRepository.findByLoginIdentifier("jane@example.com").orElseThrow();
+        assertThat(saved.isEmailVerified()).isFalse();
+        assertThat(saved.getVerificationToken()).isNotBlank();
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", "password123")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Email is not verified"));
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(verifyEmailJson(saved.getVerificationToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Email verified"));
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(verifyEmailJson(saved.getVerificationToken())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid verification token"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("jane@example.com", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
+    }
+
+    @Test
+    void resendVerificationReplacesToken() throws Exception {
+        signupRequest("jane@example.com", null, "password123");
+        String oldToken = userRepository.findByLoginIdentifier("jane@example.com")
+                .orElseThrow()
+                .getVerificationToken();
+
+        mockMvc.perform(post("/api/auth/resend-verification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(resendVerificationJson("jane@example.com")))
+                .andExpect(status().isOk());
+
+        User refreshed = userRepository.findByLoginIdentifier("jane@example.com").orElseThrow();
+        assertThat(refreshed.getVerificationToken()).isNotBlank().isNotEqualTo(oldToken);
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(verifyEmailJson(refreshed.getVerificationToken())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void verifyEmailRejectsExpiredToken() throws Exception {
+        User user = new User("Jane", "Doe", "jane@example.com", passwordEncoder.encode("password123"), false);
+        user.startEmailVerification("expired-token", java.time.Instant.now().minusSeconds(60));
+        userRepository.saveAndFlush(user);
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(verifyEmailJson("expired-token")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Verification token has expired"));
+    }
+
+    @Test
+    void logoutRevokesExistingTokens() throws Exception {
+        String token = signupPhoneAndGetToken("+15551234567", "password123");
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Logged out"));
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/auth/logout"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -155,7 +271,7 @@ class AuthControllerTest {
 
     @Test
     void loginReturnsToken() throws Exception {
-        signup("jane@example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -191,7 +307,7 @@ class AuthControllerTest {
 
     @Test
     void loginWithEmailIsCaseInsensitive() throws Exception {
-        signup("Jane@Example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -258,7 +374,7 @@ class AuthControllerTest {
 
     @Test
     void loginAcceptsLegacyEmailField() throws Exception {
-        signup("jane@example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -280,7 +396,7 @@ class AuthControllerTest {
 
     @Test
     void loginRejectsWrongPassword() throws Exception {
-        signup("jane@example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -329,7 +445,8 @@ class AuthControllerTest {
 
     @Test
     void protectedEndpointReturnsCurrentUser() throws Exception {
-        String token = signup("jane@example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
+        String token = loginAndGetToken("jane@example.com", "password123");
 
         mockMvc.perform(get("/api/users/me")
                         .header("Authorization", "Bearer " + token))
@@ -339,7 +456,8 @@ class AuthControllerTest {
 
     @Test
     void protectedEndpointAcceptsLowercaseBearerScheme() throws Exception {
-        String token = signup("jane@example.com", null, "password123");
+        saveVerifiedEmailUser("jane@example.com", "password123");
+        String token = loginAndGetToken("jane@example.com", "password123");
 
         mockMvc.perform(get("/api/users/me")
                         .header("Authorization", "bearer " + token))
@@ -351,13 +469,37 @@ class AuthControllerTest {
         userRepository.save(new User("Jane", "Doe", loginIdentifier, passwordEncoder.encode(password)));
     }
 
-    private String signup(String email, String phone, String password) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/signup")
+    private void saveVerifiedEmailUser(String email, String password) {
+        userRepository.saveAndFlush(new User(
+                "Jane",
+                "Doe",
+                email,
+                passwordEncoder.encode(password)
+        ));
+    }
+
+    private String loginAndGetToken(String identifier, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(identifier, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return extractToken(result);
+    }
+
+    private MvcResult signupRequest(String email, String phone, String password) throws Exception {
+        return mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(email, phone, password)))
                 .andExpect(status().isCreated())
                 .andReturn();
+    }
 
+    private String signupPhoneAndGetToken(String phone, String password) throws Exception {
+        return extractToken(signupRequest(null, phone, password));
+    }
+
+    private String extractToken(MvcResult result) throws Exception {
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         return response.path("data").path("token").asText();
     }
@@ -384,6 +526,18 @@ class AuthControllerTest {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put(field, value);
         body.put("password", password);
+        return objectMapper.writeValueAsString(body);
+    }
+
+    private String verifyEmailJson(String token) throws JsonProcessingException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("token", token);
+        return objectMapper.writeValueAsString(body);
+    }
+
+    private String resendVerificationJson(String email) throws JsonProcessingException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("email", email);
         return objectMapper.writeValueAsString(body);
     }
 }

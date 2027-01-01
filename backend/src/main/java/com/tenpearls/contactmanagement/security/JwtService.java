@@ -26,9 +26,14 @@ public class JwtService {
     }
 
     public String generateToken(String email) {
+        return generateToken(email, 0);
+    }
+
+    public String generateToken(String email, int tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(email)
+                .claim("tv", tokenVersion)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(expiration)))
                 .signWith(key)
@@ -43,10 +48,18 @@ public class JwtService {
         Claims claims = parseClaims(token);
         Date expirationDate = claims.getExpiration();
         String subject = claims.getSubject();
-        return subject != null
-                && userDetails.getUsername().equals(subject)
-                && expirationDate != null
-                && expirationDate.after(new Date());
+        if (subject == null
+                || !userDetails.getUsername().equals(subject)
+                || expirationDate == null
+                || !expirationDate.after(new Date())) {
+            return false;
+        }
+        if (userDetails instanceof UserPrincipal principal) {
+            Object rawVersion = claims.get("tv");
+            int tokenVersion = rawVersion instanceof Number number ? number.intValue() : 0;
+            return tokenVersion == principal.getUser().getTokenVersion();
+        }
+        return true;
     }
 
     public long getExpirationSeconds() {

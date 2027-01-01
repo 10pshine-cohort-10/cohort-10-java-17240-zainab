@@ -207,7 +207,7 @@ class UserServiceTest {
     void rejectsMissingEmail() {
         assertThatThrownBy(() -> userService.create("Jane", "Doe", null, PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Email is required");
+                .hasMessage("Email or phone number is required");
 
         verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
     }
@@ -216,7 +216,7 @@ class UserServiceTest {
     void rejectsBlankEmail() {
         assertThatThrownBy(() -> userService.create("Jane", "Doe", "   ", PASSWORD))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Email is required");
+                .hasMessage("Email or phone number is required");
 
         verify(userRepository, never()).existsByLoginIdentifierIgnoreCase(anyString());
     }
@@ -309,6 +309,33 @@ class UserServiceTest {
         verify(userRepository, never()).updatePasswordHashIfCurrent(
                 any(), anyString(), anyString(), any(Instant.class), anyString()
         );
+    }
+
+    @Test
+    void createsVerifiedPhoneAccountWithoutVerificationToken() {
+        when(userRepository.findPhoneAccountsByNormalizedNumber(eq("+15551234567"), any(Pageable.class)))
+                .thenReturn(List.of());
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User created = userService.create("Jane", "Doe", "+1 (555) 123-4567", PASSWORD);
+
+        assertThat(created.getLoginIdentifier()).isEqualTo("+15551234567");
+        assertThat(created.isEmailVerified()).isTrue();
+        assertThat(created.getVerificationToken()).isNull();
+    }
+
+    @Test
+    void createsUnverifiedEmailAccountWithVerificationToken() {
+        when(userRepository.existsByLoginIdentifierIgnoreCase(EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User created = userService.create("Jane", "Doe", EMAIL, PASSWORD);
+
+        assertThat(created.isEmailVerified()).isFalse();
+        assertThat(created.getVerificationToken()).isNotBlank();
+        assertThat(created.getVerificationTokenExpiresAt()).isAfter(Instant.now());
     }
 
     private DataIntegrityViolationException stubSaveFailure(SQLException cause) {

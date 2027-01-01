@@ -239,10 +239,18 @@ class UserControllerTest {
     }
 
     private String signupAndGetToken(String email, String phone, String password) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/signup")
+        String identifier = email != null ? email : phone;
+        userRepository.saveAndFlush(new User(
+                "Jane",
+                "Doe",
+                identifier,
+                passwordEncoder.encode(password)
+        ));
+
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson(email, phone, password)))
-                .andExpect(status().isCreated())
+                        .content(loginJson(identifier, password)))
+                .andExpect(status().isOk())
                 .andReturn();
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());

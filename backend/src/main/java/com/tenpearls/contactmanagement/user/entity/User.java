@@ -13,6 +13,8 @@ import org.hibernate.type.SqlTypes;
 import com.tenpearls.contactmanagement.common.audit.AuditableEntity;
 import com.tenpearls.contactmanagement.common.util.LoginIdentifiers;
 
+import java.time.Instant;
+
 @Entity
 @Table(
         name = "app_users",
@@ -43,14 +45,33 @@ public class User extends AuditableEntity {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(name = "email_verified")
+    private Boolean emailVerified;
+
+    @Column(name = "verification_token", length = 100)
+    private String verificationToken;
+
+    @Column(name = "verification_token_expires_at")
+    private Instant verificationTokenExpiresAt;
+
+    @Column(name = "token_version")
+    private Integer tokenVersion;
+
     protected User() {
     }
 
     public User(String firstName, String lastName, String loginIdentifier, String passwordHash) {
+        this(firstName, lastName, loginIdentifier, passwordHash, true);
+    }
+
+    public User(String firstName, String lastName, String loginIdentifier, String passwordHash,
+                boolean emailVerified) {
         this.firstName = firstName;
         this.lastName = lastName;
         this.loginIdentifier = loginIdentifier;
         this.passwordHash = passwordHash;
+        this.emailVerified = emailVerified;
+        this.tokenVersion = 0;
     }
 
     public Long getId() {
@@ -81,5 +102,37 @@ public class User extends AuditableEntity {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public boolean isEmailVerified() {
+        return !Boolean.FALSE.equals(emailVerified);
+    }
+
+    public String getVerificationToken() {
+        return verificationToken;
+    }
+
+    public Instant getVerificationTokenExpiresAt() {
+        return verificationTokenExpiresAt;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion == null ? 0 : tokenVersion;
+    }
+
+    public void startEmailVerification(String token, Instant expiresAt) {
+        this.emailVerified = false;
+        this.verificationToken = token;
+        this.verificationTokenExpiresAt = expiresAt;
+    }
+
+    public void markEmailVerified() {
+        this.emailVerified = true;
+        this.verificationToken = null;
+        this.verificationTokenExpiresAt = null;
+    }
+
+    public void incrementTokenVersion() {
+        this.tokenVersion = getTokenVersion() + 1;
     }
 }

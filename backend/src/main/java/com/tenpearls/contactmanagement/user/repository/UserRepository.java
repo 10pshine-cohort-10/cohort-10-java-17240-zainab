@@ -16,6 +16,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByLoginIdentifier(String loginIdentifier);
 
+    Optional<User> findByVerificationToken(String verificationToken);
+
     List<User> findTop2ByLoginIdentifierIgnoreCase(String loginIdentifier);
 
     boolean existsByLoginIdentifierIgnoreCase(String loginIdentifier);
