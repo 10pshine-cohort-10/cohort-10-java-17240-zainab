@@ -10,8 +10,14 @@ spring:
       ddl-auto: create-drop
   jackson:
     default-property-inclusion: non_null
+  mail:
+    host: localhost
+    port: 2525
+    username: "test@example.com"
+    password: ""
 
 app:
+  frontend-url: http://localhost:5173
   cors:
     allowed-origins: http://localhost:5173
   jwt:

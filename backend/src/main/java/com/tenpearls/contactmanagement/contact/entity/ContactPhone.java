@@ -57,6 +57,10 @@ public class ContactPhone {
         return id;
     }
 
+    public Contact getContact() {
+        return contact;
+    }
+
     public String getLabel() {
         return label;
     }
