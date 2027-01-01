@@ -231,6 +231,38 @@ class ContactCsvServiceTest {
     }
 
     @Test
+    void rejectsEmailsWithTrailingJsonTokens() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,"[{""label"":""work"",""email"":""jane@example.com""}] extra",[]
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Row 2: emails must be a JSON array");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsPhonesWithTrailingJsonTokens() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,,"[{""label"":""mobile"",""phone"":""+15551234567""}] extra"
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Row 2: phones must be a JSON array");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
     void rejectsCsvMissingRequiredHeaders() {
         String csv = """
                 firstName,title

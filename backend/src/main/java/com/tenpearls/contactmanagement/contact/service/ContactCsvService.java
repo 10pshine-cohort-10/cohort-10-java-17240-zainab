@@ -2,7 +2,9 @@ package com.tenpearls.contactmanagement.contact.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.tenpearls.contactmanagement.common.exception.BadRequestException;
 import com.tenpearls.contactmanagement.contact.dto.ContactRequest;
 import com.tenpearls.contactmanagement.contact.dto.LabeledEmailRequest;
@@ -52,6 +54,8 @@ public class ContactCsvService {
     private final ContactRepository contactRepository;
     private final UserService userService;
     private final ObjectMapper objectMapper;
+    private final ObjectReader emailListReader;
+    private final ObjectReader phoneListReader;
     private final Validator validator;
 
     public ContactCsvService(ContactRepository contactRepository,
@@ -61,6 +65,12 @@ public class ContactCsvService {
         this.contactRepository = contactRepository;
         this.userService = userService;
         this.objectMapper = objectMapper;
+        this.emailListReader = objectMapper
+                .readerFor(new TypeReference<List<LabeledEmailRequest>>() { })
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.phoneListReader = objectMapper
+                .readerFor(new TypeReference<List<LabeledPhoneRequest>>() { })
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         this.validator = validator;
     }
 
@@ -204,8 +214,7 @@ public class ContactCsvService {
             return List.of();
         }
         try {
-            List<LabeledEmailRequest> parsed = objectMapper.readValue(
-                    value, new TypeReference<List<LabeledEmailRequest>>() { });
+            List<LabeledEmailRequest> parsed = emailListReader.readValue(value);
             return parsed == null ? List.of() : parsed;
         } catch (JsonProcessingException ex) {
             throw new BadRequestException("Row " + rowNumber + ": emails must be a JSON array");
@@ -217,8 +226,7 @@ public class ContactCsvService {
             return List.of();
         }
         try {
-            List<LabeledPhoneRequest> parsed = objectMapper.readValue(
-                    value, new TypeReference<List<LabeledPhoneRequest>>() { });
+            List<LabeledPhoneRequest> parsed = phoneListReader.readValue(value);
             return parsed == null ? List.of() : parsed;
         } catch (JsonProcessingException ex) {
             throw new BadRequestException("Row " + rowNumber + ": phones must be a JSON array");

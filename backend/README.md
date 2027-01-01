@@ -167,7 +167,7 @@ $env:SONAR_TOKEN = "<your-token>"
 .\gradlew.bat sonar
 ```
 
-`SONAR_HOST_URL` defaults to `http://localhost:9000`. The `sonar` task runs the tests, generates the JaCoCo XML and HTML reports under `build/reports/jacoco/test/`, and sends the analysis to SonarQube. Open the SonarQube dashboard to review issues and the quality gate.
+`SONAR_HOST_URL` defaults to `http://localhost:9000`. Non-loopback hosts must use `https://`; to intentionally allow a non-HTTPS remote URL, set `SONAR_ALLOW_INSECURE_HTTP=true` or pass `-Psonar.allowInsecureHttp=true`. The `sonar` task runs the tests, generates the JaCoCo XML and HTML reports under `build/reports/jacoco/test/`, and sends the analysis to SonarQube. Open the SonarQube dashboard to review issues and the quality gate.
 
 For SonarQube Cloud, also set the organization and a unique project key:
 

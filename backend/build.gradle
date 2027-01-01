@@ -1,3 +1,6 @@
+import java.net.URI
+import java.util.Locale
+
 plugins {
     id 'java'
     id 'jacoco'
@@ -55,8 +58,36 @@ tasks.named('jacocoTestReport') {
     }
 }
 
+def sonarHostUrl = providers.environmentVariable('SONAR_HOST_URL')
+        .orElse('http://localhost:9000')
+        .get()
+def sonarUri = new URI(sonarHostUrl)
+def sonarScheme = sonarUri.scheme == null ? '' : sonarUri.scheme.toLowerCase(Locale.ROOT)
+def sonarHost = sonarUri.host
+def loopbackSonarHost = sonarHost != null && (
+        sonarHost.equalsIgnoreCase('localhost')
+                || sonarHost == '127.0.0.1'
+                || sonarHost == '[::1]'
+                || sonarHost == '::1'
+)
+def allowInsecureSonar = Boolean.parseBoolean(
+        providers.gradleProperty('sonar.allowInsecureHttp')
+                .orElse(providers.environmentVariable('SONAR_ALLOW_INSECURE_HTTP'))
+                .getOrElse('false')
+)
+def secureSonarHost = sonarScheme == 'https'
+        || (sonarScheme == 'http' && loopbackSonarHost)
+
 tasks.named('sonar') {
     dependsOn tasks.named('jacocoTestReport')
+    doFirst {
+        if (!secureSonarHost && !allowInsecureSonar) {
+            throw new GradleException(
+                    "SONAR_HOST_URL must use HTTPS for non-loopback hosts. " +
+                    "Set SONAR_ALLOW_INSECURE_HTTP=true or -Psonar.allowInsecureHttp=true to opt in."
+            )
+        }
+    }
 }
 
 sonar {
@@ -64,8 +95,7 @@ sonar {
         property 'sonar.projectKey',
                 providers.environmentVariable('SONAR_PROJECT_KEY').orElse('contact-management-backend').get()
         property 'sonar.projectName', 'Contact Management Backend'
-        property 'sonar.host.url',
-                providers.environmentVariable('SONAR_HOST_URL').orElse('http://localhost:9000').get()
+        property 'sonar.host.url', sonarHostUrl
         property 'sonar.sourceEncoding', 'UTF-8'
         property 'sonar.java.coveragePlugin', 'jacoco'
         property 'sonar.coverage.jacoco.xmlReportPaths',
