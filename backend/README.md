@@ -32,7 +32,7 @@ sh ./gradlew test
 
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
 Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
 
@@ -45,6 +45,19 @@ Signup requires an `email`. Login accepts an email address or phone number in th
 ```
 
 For existing clients, login also accepts `email` or `phone` as aliases for `identifier`.
+
+### Change password
+
+`PUT /api/users/me/password` changes the authenticated user's password:
+
+```json
+{
+  "currentPassword": "password123",
+  "newPassword": "newPassword123"
+}
+```
+
+The current password must match, and the new password must be at least 8 characters, at most 72 UTF-8 bytes, and different from the current password. If another request changes the password before this request reads the user, old-password validation fails and returns `400 Bad Request`. If the change happens between the read and the conditional update, the stale request returns `409 Conflict`. Already issued tokens remain valid until they expire.
 
 ### Contacts
 
@@ -97,6 +110,32 @@ Example create/update request:
 Phone numbers are normalized before saving. `DELETE /api/contacts/{id}` returns `204 No Content`.
 
 Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary characters rather than wildcards.
+
+### SonarQube
+
+The backend uses the SonarQube Gradle plugin with JaCoCo for test coverage. The plugin is pinned to version 7.5 so the scanner supports Java 17.
+
+Start a local SonarQube Community Build at `http://localhost:9000`, or point `SONAR_HOST_URL` at another server. Create a project with the key `contact-management-backend` (or override it with `SONAR_PROJECT_KEY`) and generate a user token. The token and server-side rules/quality gate are managed in SonarQube, not in this repository.
+
+Set the token in an environment variable. Never commit it.
+
+```powershell
+$env:SONAR_HOST_URL = "http://localhost:9000"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
+
+`SONAR_HOST_URL` defaults to `http://localhost:9000`. The `sonar` task runs the tests, generates the JaCoCo XML and HTML reports under `build/reports/jacoco/test/`, and sends the analysis to SonarQube. Open the SonarQube dashboard to review issues and the quality gate.
+
+For SonarQube Cloud, also set the organization and a unique project key:
+
+```powershell
+$env:SONAR_HOST_URL = "https://sonarcloud.io"
+$env:SONAR_ORGANIZATION = "<organization-key>"
+$env:SONAR_PROJECT_KEY = "<unique-project-key>"
+$env:SONAR_TOKEN = "<your-token>"
+.\gradlew.bat sonar
+```
 
 ### Rollback and compatibility
 
