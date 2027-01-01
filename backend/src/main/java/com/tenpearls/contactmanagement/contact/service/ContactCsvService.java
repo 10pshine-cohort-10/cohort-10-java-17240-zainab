@@ -150,12 +150,18 @@ public class ContactCsvService {
                     || headers.keySet().stream().anyMatch(name -> name == null || name.isBlank())) {
                 throw new BadRequestException("CSV headers must not be blank");
             }
+            if (parser.getHeaderNames().size() != headers.size()) {
+                throw new BadRequestException("CSV headers must not contain duplicates");
+            }
             if (!headers.containsKey("firstName") || !headers.containsKey("lastName")) {
                 throw new BadRequestException("CSV must include firstName and lastName columns");
             }
 
             for (CSVRecord record : parser) {
                 rowNumber++;
+                if (record.size() > headers.size()) {
+                    throw new BadRequestException("Row " + rowNumber + ": too many columns");
+                }
                 if (contacts.size() >= MAX_IMPORT_ROWS) {
                     throw new BadRequestException(
                             "CSV file can contain at most " + MAX_IMPORT_ROWS + " contacts");

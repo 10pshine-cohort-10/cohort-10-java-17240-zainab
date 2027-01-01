@@ -296,6 +296,36 @@ class ContactCsvServiceTest {
     }
 
     @Test
+    void rejectsDuplicateCsvHeaders() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = "firstName,lastName,firstName\nJane,Doe,Jane\n";
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("CSV headers must not contain duplicates");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void rejectsOverWideCsvRowWithRowNumber() {
+        User owner = owner();
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        String csv = """
+                firstName,lastName,title,emails,phones
+                Jane,Doe,Manager,,
+                Alice,Smith,Engineer,,,extra
+                """;
+
+        assertThatThrownBy(() -> contactCsvService.importCsv(LOGIN, csvFile(csv)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Row 3: too many columns");
+
+        verify(contactRepository, never()).saveAll(any());
+    }
+
+    @Test
     void rejectsInvalidUtf8File() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
