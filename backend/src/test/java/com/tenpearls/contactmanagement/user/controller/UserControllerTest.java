@@ -3,6 +3,7 @@ package com.tenpearls.contactmanagement.user.controller;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tenpearls.contactmanagement.user.entity.User;
 import com.tenpearls.contactmanagement.user.repository.UserRepository;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -35,6 +37,9 @@ class UserControllerTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void clearUsers() {
@@ -205,7 +210,20 @@ class UserControllerTest {
 
     @Test
     void changePasswordWorksForPhoneAccount() throws Exception {
-        String token = signupAndGetToken(null, "+1 (555) 123-4567", "password123");
+        userRepository.saveAndFlush(new User(
+                "Jane",
+                "Doe",
+                "+15551234567",
+                passwordEncoder.encode("password123")
+        ));
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("+15551234567", "password123")))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode loginResponse = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String token = loginResponse.path("data").path("token").asText();
 
         mockMvc.perform(put("/api/users/me/password")
                         .header("Authorization", "Bearer " + token)
