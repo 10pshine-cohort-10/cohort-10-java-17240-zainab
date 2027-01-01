@@ -2,9 +2,6 @@ package com.tenpearls.contactmanagement.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.tenpearls.contactmanagement.security.JwtAuthenticationFilter;
-import com.tenpearls.contactmanagement.security.JwtService;
-
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

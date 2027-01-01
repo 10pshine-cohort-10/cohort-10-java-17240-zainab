@@ -247,16 +247,22 @@ public class ContactCsvService {
     }
 
     private String neutralizeFormula(String value) {
-        if (value != null && !value.isEmpty()
-                && FORMULA_PREFIX_CHARS.indexOf(value.charAt(0)) >= 0) {
+        if (value == null) {
+            return "";
+        }
+        if (value.isEmpty()) {
+            return value;
+        }
+        char first = value.charAt(0);
+        if (first == '\'' || FORMULA_PREFIX_CHARS.indexOf(first) >= 0) {
             return "'" + value;
         }
-        return value == null ? "" : value;
+        return value;
     }
 
     private String restoreFormulaPrefix(String value) {
         if (value != null && value.length() > 1 && value.charAt(0) == '\''
-                && FORMULA_PREFIX_CHARS.indexOf(value.charAt(1)) >= 0) {
+                && (value.charAt(1) == '\'' || FORMULA_PREFIX_CHARS.indexOf(value.charAt(1)) >= 0)) {
             return value.substring(1);
         }
         return value;

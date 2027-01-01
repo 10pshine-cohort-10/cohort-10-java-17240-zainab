@@ -314,6 +314,37 @@ class ContactCsvServiceTest {
     }
 
     @Test
+    void formulaLeadingApostropheValuesRoundTrip() throws Exception {
+        User owner = owner();
+        Contact equalsValue = contactWithId(10L, owner, "=literal", "Doe", null);
+        Contact apostropheEqualsValue = contactWithId(20L, owner, "'=literal", "Doe", null);
+        Contact doubleApostropheEqualsValue = contactWithId(30L, owner, "''=literal", "Doe", null);
+        when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);
+        when(contactRepository.findAllByOwnerIdOrderByLastNameAscFirstNameAscIdAsc(OWNER_ID))
+                .thenReturn(List.of(equalsValue, apostropheEqualsValue, doubleApostropheEqualsValue));
+        when(contactRepository.findEmailsByOwnerId(OWNER_ID)).thenReturn(List.of());
+        when(contactRepository.findPhonesByOwnerId(OWNER_ID)).thenReturn(List.of());
+
+        String csv = contactCsvService.exportCsv(LOGIN);
+
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
+            List<CSVRecord> records = parser.getRecords();
+            assertThat(records).extracting(row -> row.get("firstName"))
+                    .containsExactly("'=literal", "''=literal", "'''=literal");
+        }
+
+        int imported = contactCsvService.importCsv(LOGIN, csvFile(csv));
+
+        assertThat(imported).isEqualTo(3);
+        verify(contactRepository).saveAll(contactsCaptor.capture());
+        List<Contact> saved = new ArrayList<>();
+        contactsCaptor.getValue().forEach(saved::add);
+        assertThat(saved)
+                .extracting(Contact::getFirstName)
+                .containsExactly("=literal", "'=literal", "''=literal");
+    }
+
+    @Test
     void importRestoresFormulaEscapedTextFields() {
         User owner = owner();
         when(userService.getByLoginIdentifier(LOGIN)).thenReturn(owner);

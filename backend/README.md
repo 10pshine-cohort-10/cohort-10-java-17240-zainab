@@ -128,7 +128,19 @@ Name filters match literal text: `%`, `_`, `\`, and `[` are treated as ordinary 
 
 `GET /api/contacts/export` downloads the authenticated user's contacts as `contacts.csv` (`text/csv`), sorted by last name, first name, then ID.
 
-`POST /api/contacts/import` accepts a `multipart/form-data` request with a `file` part and returns `201 Created` with `{ "imported": <count> }`. Import is atomic: if any row is invalid, no contacts are saved. A file can contain at most 1,000 contacts, and all required/optional columns follow the same validation rules as contact create/update.
+`POST /api/contacts/import` accepts a `multipart/form-data` request with a `file` part and returns `201 Created`:
+
+```json
+{
+  "success": true,
+  "message": "Contacts imported",
+  "data": {
+    "imported": 2
+  }
+}
+```
+
+Import is atomic: if any row is invalid, no contacts are saved. A file can contain at most 1,000 contact rows, and all required/optional columns follow the same validation rules as contact create/update.
 
 CSV columns are `firstName,lastName,title,emails,phones`. The `emails` and `phones` cells contain JSON arrays matching the API fields:
 
@@ -137,9 +149,9 @@ firstName,lastName,title,emails,phones
 Jane,Doe,Engineering Manager,"[{""label"":""work"",""email"":""jane.doe@example.com""}]","[{""label"":""mobile"",""phone"":""+15551234567""}]"
 ```
 
-`title`, `emails`, and `phones` may be left empty. Exported files use this format and can be re-imported directly.
+`title`, `emails`, and `phones` may be left empty. Exported files use this format. Direct re-import is limited to 1,000 contacts; if an export contains more than 1,000 contacts, split it into files of at most 1,000 contact rows before importing.
 
-First name, last name, and title values that start with `=`, `+`, `-`, `@`, a tab, or a carriage return are prefixed with `'` on export to prevent spreadsheet formula execution; `emails` and `phones` are unchanged. Import removes that prefix when the next character is formula-leading, so exported files round-trip. Imported files must be valid UTF-8, and malformed CSV or invalid rows return `400 Bad Request` without saving any contacts.
+First name, last name, and title values that start with `=`, `+`, `-`, `@`, a tab, a carriage return, or `'` are prefixed with `'` on export to prevent spreadsheet formula execution; `emails` and `phones` are unchanged. Import removes one leading `'` when it is followed by one of those characters or another `'`, so `=literal`, `'=literal`, and `''=literal` round-trip cleanly. Imported files must be valid UTF-8, and malformed CSV or invalid rows return `400 Bad Request` without saving any contacts.
 
 ### SonarQube
 
