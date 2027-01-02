@@ -32,7 +32,7 @@ sh ./gradlew test
 
 ```
 
-Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/users/me` with an `Authorization: Bearer <token>` header.
+Endpoints: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/users/me`, and `PUT /api/users/me/password` with an `Authorization: Bearer <token>` header.
 
 Signup requires an `email`. Login accepts an email address or phone number in the `identifier` field:
 
